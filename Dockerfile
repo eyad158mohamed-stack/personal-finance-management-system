@@ -23,6 +23,8 @@ RUN groupadd --system --gid 10001 pfms \
 WORKDIR /srv
 COPY --from=builder /opt/venv /opt/venv
 COPY app/ ./app/
+COPY alembic/ ./alembic/
+COPY alembic.ini ./
 USER pfms
 EXPOSE 8000
 HEALTHCHECK CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).status == 200 else 1)"

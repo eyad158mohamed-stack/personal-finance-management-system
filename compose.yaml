@@ -1,4 +1,4 @@
-# Local development (D7 §4). Task 2 runs db and api only; migrate (Task 5) and mailpit come later.
+# Local development (D7 §4). mailpit joins with the password-reset task.
 name: pfms
 
 services:
@@ -19,11 +19,22 @@ services:
       timeout: 3s
       retries: 10
 
-  api:
+  # One-off `alembic upgrade head` with the same image (D7 §4, §5; ADR-0012: never at startup).
+  migrate:
     build: .
+    command: ["alembic", "upgrade", "head"]
     depends_on:
       db:
         condition: service_healthy
+    environment:
+      PFMS_DATABASE_URL: postgresql+psycopg://pfms:pfms_dev_only@db:5432/pfms
+    restart: "no"
+
+  api:
+    build: .
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     environment:
       PFMS_ENVIRONMENT: development
       PFMS_DATABASE_URL: postgresql+psycopg://pfms:pfms_dev_only@db:5432/pfms
