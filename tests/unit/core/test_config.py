@@ -468,3 +468,29 @@ def test_jwt_defaults_and_previous_keys(monkeypatch: pytest.MonkeyPatch) -> None
     )
     assert "an-old-key" not in repr(settings)
     assert settings.jwt_previous_keys["old"].get_secret_value().startswith("an-old-key")
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("PFMS_ARGON2_MEMORY_KIB", "19455"),
+        ("PFMS_ARGON2_TIME_COST", "1"),
+        ("PFMS_ARGON2_PARALLELISM", "0"),
+    ],
+)
+def test_dr_35_argon2_floor_in_production(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    message = load_error(monkeypatch, PFMS_ENVIRONMENT="production", **{variable: value})
+
+    assert variable in message
+
+
+def test_argon2_defaults_are_the_owasp_minimum(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = load_settings()
+
+    assert (settings.argon2_memory_kib, settings.argon2_time_cost, settings.argon2_parallelism) == (
+        19456,
+        2,
+        1,
+    )

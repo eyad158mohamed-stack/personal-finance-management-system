@@ -2,24 +2,18 @@
 
 import uuid
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 
 from app.core.clock import UtcTimestamp
 from app.core.currency import Currency
+from app.core.http import reject_null
 from app.core.money import AggregateMoney, Money
 
 AccountType = Literal["checking", "savings", "cash", "credit_card", "other"]  # FR-ACC-01
 # D5 G-13: surrounding whitespace removed, then 1 to 100 characters (D3 C-25).
 AccountName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-
-
-def _no_null(value: Any) -> Any:
-    """D5 G-11: `null` on a field that cannot be empty is a 422, not "leave unchanged"."""
-    if value is None:
-        raise ValueError("This field cannot be null.")
-    return value
 
 
 class AccountCreate(BaseModel):
@@ -30,7 +24,7 @@ class AccountCreate(BaseModel):
     currency: Currency | None = None  # absent: the user's default currency
     opening_balance: Money = Decimal("0.00")  # may be negative (FR-ACC-01)
 
-    _not_null = field_validator("currency", mode="before")(_no_null)
+    _not_null = field_validator("currency", mode="before")(reject_null)
 
 
 class AccountUpdate(BaseModel):
@@ -42,7 +36,7 @@ class AccountUpdate(BaseModel):
     name: AccountName | None = None
     currency: Currency | None = None
 
-    _not_null = field_validator("name", "currency", mode="before")(_no_null)
+    _not_null = field_validator("name", "currency", mode="before")(reject_null)
 
 
 class AccountOut(BaseModel):

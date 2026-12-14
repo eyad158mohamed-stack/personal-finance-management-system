@@ -22,6 +22,7 @@ TEST_DATABASE_URL = os.environ.get("PFMS_TEST_DATABASE_URL")
 UNREACHABLE_DATABASE_URL = "postgresql+psycopg://pfms:unused_pw@127.0.0.1:1/pfms"
 
 
+TEST_BLOCKLIST = Path(__file__).parent / "fixtures" / "breached-passwords.txt"
 TEST_JWT_KID = "test1"
 TEST_JWT_KEY = "test-only-jwt-signing-key-of-32-bytes-or-more"
 
@@ -31,6 +32,11 @@ def make_settings(database_url: str = UNREACHABLE_DATABASE_URL, **values: Any) -
     values.setdefault("environment", "test")
     values.setdefault("jwt_current_kid", TEST_JWT_KID)
     values.setdefault("jwt_current_key", SecretStr(TEST_JWT_KEY))
+    values.setdefault("blocklist_path", TEST_BLOCKLIST)
+    # Cheap Argon2 for speed; the production floor (DR-35) is tested in test_config.
+    if values["environment"] != "production":
+        values.setdefault("argon2_memory_kib", 1024)
+        values.setdefault("argon2_time_cost", 1)
     return Settings(database_url=SecretStr(database_url), **values)
 
 

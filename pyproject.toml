@@ -13,6 +13,8 @@ dependencies = [
     "tzdata>=2026.6", # D6 §8.3: IANA zones inside the image, not from the OS
     "alembic>=1.20.1,<2",
     "pyjwt>=2.15.1,<3", # D6 §3.1
+    "argon2-cffi>=25.1.0,<26",
+    "email-validator>=2.3.0,<3",
 ]
 
 [dependency-groups]
@@ -37,7 +39,7 @@ extend-exclude = ["docs", "work"]
 select = ["E", "F", "W", "I", "B", "UP", "S"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]
+"tests/**" = ["S101", "S105", "S106"]  # assertions; test-only password literals
 
 [tool.mypy]
 strict = true

@@ -82,6 +82,7 @@ class DomainError(Exception):
     status: int = 500
     code: str = "internal_error"
     detail: str = _DETAILS["internal_error"]
+    errors: list[dict[str, str]] | None = None  # field-level entries (D5 §3), if any
 
     def __init__(self, detail: str | None = None, *, code: str | None = None) -> None:
         if code is not None:
@@ -209,7 +210,7 @@ def validation_entries(errors: Sequence[Any]) -> list[dict[str, str]]:
 
 async def _domain_error(request: Request, exc: Exception) -> JSONResponse:
     exc = cast(DomainError, exc)
-    return problem_response(exc.status, exc.code, exc.detail, headers=exc.headers())
+    return problem_response(exc.status, exc.code, exc.detail, exc.errors, exc.headers())
 
 
 # Field-error codes that D5 §4.2 also lists as top-level codes: when every field error has

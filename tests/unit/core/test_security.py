@@ -127,3 +127,14 @@ def test_expiry_within_leeway_is_accepted() -> None:
     token = sign(claims(exp=int((datetime.now(UTC) - timedelta(seconds=10)).timestamp())))
 
     assert verify_access_token(RING, token) == USER
+
+
+def test_password_hasher_is_argon2id_with_the_configured_parameters() -> None:
+    """D6 §3.2, DR-35: the PHC string records type and parameters."""
+    from app.core.security import make_password_hasher
+
+    hasher = make_password_hasher(make_settings(argon2_memory_kib=19456, argon2_time_cost=2))
+    phc = hasher.hash("a long and unusual passphrase")
+
+    assert phc.startswith("$argon2id$v=19$m=19456,t=2,p=1$")
+    assert hasher.verify(phc, "a long and unusual passphrase")
