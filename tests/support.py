@@ -39,6 +39,9 @@ def make_settings(database_url: str = UNREACHABLE_DATABASE_URL, **values: Any) -
     if values["environment"] != "production":
         values.setdefault("argon2_memory_kib", 1024)
         values.setdefault("argon2_time_cost", 1)
+    else:  # production refuses the in-memory sender; nothing is sent in these tests
+        values.setdefault("email_backend", "smtp")
+        values.setdefault("smtp_host", "smtp.example.com")
     return Settings(database_url=SecretStr(database_url), **values)
 
 

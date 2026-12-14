@@ -67,6 +67,8 @@ def test_invalid_settings_stop_the_process_with_a_sanitized_log_line() -> None:
         "PFMS_JWT_CURRENT_KEY": TEST_JWT_KEY,
         "PFMS_BLOCKLIST_PATH": str(TEST_BLOCKLIST),
         "PFMS_RL_KEY_CURRENT": TEST_RL_KEY,
+        "PFMS_EMAIL_BACKEND": "smtp",
+        "PFMS_SMTP_HOST": "smtp.example.com",
     }
 
     result = subprocess.run(  # noqa: S603 - fixed argv, no shell
@@ -81,6 +83,7 @@ def test_invalid_settings_stop_the_process_with_a_sanitized_log_line() -> None:
 
     assert result.returncode != 0
     assert "config.invalid variables=PFMS_CORS_ORIGINS" in result.stderr
+    assert "PFMS_EMAIL_BACKEND" not in result.stderr
     assert "start_s3cret" not in result.stderr + result.stdout
     assert "start_user" not in result.stderr + result.stdout
 
