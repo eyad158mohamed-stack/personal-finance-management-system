@@ -1,0 +1,672 @@
+--- docs/architecture/03-data-architecture.md	2026-12-13 19:30:27.839581000 +0000
++++ docs/architecture/03-data-architecture-v0.8.md	2026-12-13 23:02:24.317589710 +0000
+@@ -4,10 +4,10 @@
+ |---|---|
+ | Document | Data architecture: conceptual and logical data model for PostgreSQL 16 |
+ | Phase | 2: System Architecture, deliverable D3 |
+-| Version | 0.7 (owner approvals: DQ-09 consistency rules (a) to (e); no counter write on a 429-refused reset completion) |
+-| Status | All design decisions resolved on 2026-12-13: the owner approved DP-01 to DP-14, DP-15A and DP-15B, and decided DQ-01 to DQ-09 (sections 13 and 14). On the same date the owner confirmed the exact DQ-08 aggregate maximum (v0.5) and approved the DQ-09 counter scopes, subjects and applicability rule (v0.6), and the reset-completion check and increment rules (v0.7). This version awaits the owner's review. Section 14.3 lists follow-up items that belong to later deliverables or need a change to another document; none of them reopens a D3 decision. |
++| Version | 0.8 revision 1 (reconciliation with D2 v0.7 revision 2 and ADR-0023 to ADR-0033; revision 1 applies ADR-0033 r1; see section 15) |
++| Status | **Proposed, awaiting owner review.** Version 0.7 was approved by the owner on 2026-12-13 and is kept unchanged in `03-data-architecture.md`. All design decisions are decided: DP-01 to DP-14, DP-15A, DP-15B and DP-16, and DQ-01 to DQ-09. Their binding wording is recorded in ADR-0023, ADR-0024 and ADR-0029 to ADR-0032 (sections 13 and 14.1). ADR-0033 r1, which this version cites for `updated_at` and partial-update writes, is **Proposed** (section 14.3, F-11). Section 14.3 lists the open follow-up items; none of them reopens a D3 decision. |
+ | Date | 2026-12-13 |
+-| Baseline | SRS v0.3; D1 v0.2; D2 v0.6; ADR-0000 to ADR-0022 |
++| Baseline | SRS v0.3; requirements-change register v1.1; D1 v0.2; D2 v0.7 revision 2; ADR-0000 to ADR-0032 (ADR-0022 superseded by ADR-0023); ADR-0033 r1 (Proposed) |
+ | Author | Eyad Mohamed Hosni (owner), drafted with Claude |
+ 
+ ---
+@@ -39,10 +39,10 @@
+ | Marker | Meaning | Status | Can this document change it? |
+ |---|---|---|---|
+ | SRS ID (for example `FR-TXN-03`) | Approved requirement (SRS v0.3) | Approved baseline | No |
+-| `ADR-nnnn` | Accepted architectural decision, restated here | Accepted | No. Where D3 adds detail that an ADR does not contain, the detail is marked DP-nn. |
+-| `D2 §n` | Approved component architecture (D2 v0.6) | Approved | No |
+-| `DP-nn` | D3 storage decision (originally a proposal) | **Approved** by the owner on 2026-12-13: DP-01 to DP-14, DP-15A and DP-15B. Not yet recorded as ADRs (the owner has deferred ADR creation). | No. A change needs a new owner decision. |
+-| `DQ-nn` | Question raised by D3 and answered by the owner | **Decided** by the owner on 2026-12-13: DQ-01 to DQ-09. Each decision is recorded verbatim in section 14.1. | No. A change needs a new owner decision. |
++| `ADR-nnnn` | Accepted architectural decision, restated here | Accepted | No. Where D3 adds detail that an ADR does not contain, the detail is marked DP-nn. Where D3 restates an accepted ADR, the ADR is the binding source. |
++| `D2 §n` | Accepted component architecture (D2 v0.7 revision 2) | Accepted | No |
++| `DP-nn` | D3 storage decision (originally a proposal) | **Approved** by the owner on 2026-12-13: DP-01 to DP-14, DP-15A and DP-15B; DP-16 approved as "proposed DP-16" by OD-7, identifier confirmed by AM-11. **Recorded as ADRs** (see the "Recorded in" column of section 13). DP-08, DP-09 and DP-15B are recorded in revised form; section 13 shows the binding wording and keeps the original wording in a historical note. | No. A change needs a new owner decision. |
++| `DQ-nn` | Question raised by D3 and answered by the owner | **Decided** by the owner on 2026-12-13: DQ-01 to DQ-09. Each decision is recorded verbatim in section 14.1, with the ADR that records it (DQ-01, DQ-02 and DQ-05 stay in D3, AM-8). | No. A change needs a new owner decision. |
+ | `C-nn`, `I-nn`, `T-…` | Constraints, indexes and tests that realise the items above | Part of this deliverable's review; each names its basis | Yes |
+ 
+ A constraint, index or rule that rests on a DP or a DQ decision has that decision as its authority. Section 8 shows the basis of each constraint. Items that D3 had to define in order to apply an owner decision are marked **(defined under DQ-nn)** and are listed in section 14.2 for review.
+@@ -57,7 +57,7 @@
+ | Instants | `timestamptz`, stored in UTC | NFR-REL-05 |
+ | Enumerations | `text` with a `CHECK` constraint listing the allowed values | DP-04 |
+ | Currency codes | `char(3)`, upper case, `CHECK (currency ~ '^[A-Z]{3}$')`. The allow-list is enforced by the application. | FR-CUR-01 to 04, DP-05 |
+-| Audit columns | `created_at` and `updated_at` (`timestamptz NOT NULL`) on every mutable business table. `updated_at` is set by the application on each update. | FR-TXN-09 |
++| Audit columns | `created_at` and `updated_at` (`timestamptz NOT NULL`) on every mutable business table. `updated_at` is set by the application on each update (ADR-0033, Proposed, complementing ADR-0027): every `UPDATE` of a partial update sets exactly the columns the request supplies, plus `updated_at`, even when a supplied value equals the stored value. An empty PATCH (no supplied field) issues no `UPDATE` and leaves `updated_at` unchanged. The value source and mechanism are D6 details. | FR-TXN-09, ADR-0027, ADR-0033 |
+ | Triggers | None in v1.0. Rules that cannot be expressed declaratively are enforced by services and proved by tests. | DP-06 |
+ | Isolation level | `READ COMMITTED`, the PostgreSQL default | ADR-0005, ADR-0020 |
+ | Tables and columns | `snake_case`, plural table names | NFR-API-05 (consistency) |
+@@ -82,11 +82,11 @@
+ 
+ Two further facts:
+ - A comparison with an unconstrained value is **not** rounded. For example, `amount >= 999999999999.985` matches a stored `999999999999.99`. Filter parameters therefore need the same validation as stored values.
+-- `SUM` over `numeric(14,2)` returns unconstrained `numeric`, so a total can exceed the column range without an error. Per DQ-08 this is allowed for balances and report aggregates, within the supported aggregate range (section 5.3).
++- `SUM` over `numeric(14,2)` returns unconstrained `numeric`, so a total can exceed the column range without an error. Per DQ-08 this is allowed for balances, report aggregates and budget figures, within the supported aggregate range (section 5.3).
+ 
+ **Division of responsibility**
+ 
+-| Rule | Database (`numeric(14,2)` and `CHECK`) | Application (`Money`, D2 §4.3) |
++| Rule | Database (`numeric(14,2)` and `CHECK`) | Application (`Money`, D2 §4.3; inputs and stored values; aggregates use `AggregateMoney`, section 5.3) |
+ |---|---|---|
+ | Range, absolute value at most 999,999,999,999.99 | **Enforced** after rounding (overflow error) | Enforced on input (1 to 12 integer digits) |
+ | Sign (`> 0`, or any sign for the opening balance) | **Enforced** after rounding | Enforced on input |
+@@ -120,7 +120,7 @@
+ | TokenFamily (`token_families`) | User | `auth` | One sign-in session; the unit of refresh-token revocation and locking (ADR-0005) |
+ | RefreshToken (`refresh_tokens`) | User, through TokenFamily | `auth` | Hashed, rotating refresh tokens (ADR-0005) |
+ | PasswordResetToken (`password_reset_tokens`) | User | `auth` | Hashed, single-use reset token (SEC-AUTH-06, ADR-0011) |
+-| RateLimitCounter (`rate_limit_counters`) | nobody (HMAC subject) | `core.rate_limit` | Fixed-window counters (ADR-0007, ADR-0022) |
++| RateLimitCounter (`rate_limit_counters`) | nobody (HMAC subject) | `core.rate_limit` | Fixed-window counters (ADR-0007, ADR-0023) |
+ | Account (`accounts`) | User | `accounts` | A place where money is held, with one currency and an opening balance |
+ | Category (`categories`) | User, or the system when the owner is empty | `categories` | Income and expense classification |
+ | Budget (`budgets`) | User | `budgets` | Monthly spending limit per expense category and currency |
+@@ -255,7 +255,7 @@
+     }
+ ```
+ 
+-The dotted relationship between rate-limit counters and users is not a foreign key. Counters exist for unknown emails too, and they are linked to a user only by recomputing the HMAC (ADR-0022).
++The dotted relationship between rate-limit counters and users is not a foreign key. Counters exist for unknown emails too, and they are linked to a user only by recomputing the HMAC of an email-keyed scope (ADR-0023). `reset_complete_ip` counters are never linked to a user (ADR-0023 item 10).
+ 
+ ---
+ 
+@@ -268,20 +268,20 @@
+ | Attribute | Type | Null | Default | Rule | Enforced by | Source |
+ |---|---|---|---|---|---|---|
+ | `id` | `uuid` | no | `gen_random_uuid()` | Primary key | DB | SEC-AUTHZ-05 |
+-| `email` | `text` | no | — | Accepted in any capitalisation, normalised internally to lower case (`core.identity.normalize_email`), and stored **only** in normalised form; the original capitalisation is not kept. Unique. At most 254 characters, checked on the normalised value: `CHECK (char_length(email) <= 254)`. | DB (unique, length); app (normalisation, format) | FR-AUTH-01, ADR-0022, DP-11, DQ-02, DQ-04 |
++| `email` | `text` | no | — | Accepted in any capitalisation, normalised internally to lower case (`core.identity.normalize_email`), and stored **only** in normalised form; the original capitalisation is not kept. Unique. At most 254 characters, checked on the normalised value: `CHECK (char_length(email) <= 254)`. | DB (unique, length); app (normalisation, format) | FR-AUTH-01, ADR-0023 item 1, DP-11, DQ-02, DQ-04 (ADR-0031) |
+ | `password_hash` | `text` | no | — | Argon2id PHC string; never a plain password | App | SEC-AUTH-01 |
+ | `full_name` | `text` | no | — | 1 to 100 characters: `CHECK (char_length(full_name) BETWEEN 1 AND 100)` | DB (length); app (same rule, 422) | FR-AUTH-01, FR-AUTH-06, DQ-02 |
+-| `default_currency` | `char(3)` | no | — | Format check; allow-list in app. At registration a configurable country-to-currency mapping suggests the value and the user may override it; the stored value must be on the allow-list. Changing it never converts any balance. | DB (format); app (allow-list, suggestion) | FR-AUTH-06, FR-CUR-01, DQ-03 |
++| `default_currency` | `char(3)` | no | — | Format check; allow-list in app. At registration a configurable country-to-currency mapping suggests the value and the user may override it; the stored value must be on the allow-list. Changing it never converts any balance. | DB (format); app (allow-list, suggestion) | FR-AUTH-06, FR-CUR-01, DQ-03 (ADR-0029); register RC-02 (FR-AUTH-12, FR-CUR-05) |
+ | `time_zone` | `text` | no | `'UTC'` | A valid IANA name, validated by the application | App | FR-AUTH-06, D-07 |
+ | `role` | `text` | no | `'user'` | `CHECK (role = 'user')` in v1.0 | DB | NFR-MNT-06, AC-14 |
+ | `status` | `text` | no | `'active'` | `CHECK (status = 'active')` in v1.0 | DB | NFR-MNT-06, AC-14 |
+ | `created_at` | `timestamptz` | no | `now()` | — | DB | — |
+-| `updated_at` | `timestamptz` | no | `now()` | Set by the application on update | App | — |
++| `updated_at` | `timestamptz` | no | `now()` | Set by the application on update (section 1.3) | App | ADR-0033 |
+ 
+ - **Character counts.** Every length limit counts characters (Unicode code points), which is what PostgreSQL `char_length` and Python `len` both count. The application applies the same limits in its Pydantic schemas (SEC-DATA-03), so the database check is a backstop (DQ-02).
+-- **Registration currency (DQ-03).** No country column is stored. The country-to-currency mapping is configuration, used only to suggest a value; only the chosen `default_currency` is stored. Open details are in section 14.3.
++- **Registration currency (DQ-03, ADR-0029).** No country column is stored. The country-to-currency mapping is configuration, used only to suggest a value; only the chosen `default_currency` is stored. The country input, the resolution order, the fallback currency and the startup validation are decided in ADR-0029 (requirements-change register RC-02); the country is not persisted (ADR-0029 item 5).
+ - **Role and status.** In v1.0 the `CHECK` constraints admit only `user` and `active`, so the database itself rejects any other value (NFR-MNT-06). A future administrator release widens them with a migration.
+-- **Password hash.** `password_hash` is the value that sign-in compares under `FOR SHARE` (ADR-0005 rule 25, ADR-0020 rule 9). Password change and reset replace it under `FOR UPDATE` (rule 24).
++- **Password hash.** `password_hash` is the value that sign-in compares under `FOR SHARE` (ADR-0005 rule 25, ADR-0020 rule 9). Password change and reset replace it under `FOR UPDATE` (rule 24). The new hash is computed before that locked transaction, and the stored hash is re-checked under the lock where the flow copied it (ADR-0025).
+ 
+ ### 4.2 TokenFamily (`token_families`)
+ 
+@@ -292,7 +292,7 @@
+ | `created_at` | `timestamptz` | no | `now()` | Set at sign-in | DB | ADR-0005 |
+ | `revoked_at` | `timestamptz` | yes | `NULL` | One-way revoked state: null means active. Never cleared once set. | App (one-way); DB cannot express it without a trigger (DP-06) | ADR-0005 rules 10, 11, 23, 24; ADR-0021 S3 |
+ 
+-- **Locking.** This row is the lock target for every refresh, reuse classification, sign-out and revocation (`SELECT … FOR UPDATE`, ADR-0005 rule 13).
++- **Locking.** This row is the lock target for every refresh, reuse classification, sign-out and revocation (`SELECT … FOR UPDATE`, ADR-0005 rule 13). If the family row is gone between the refresh-token lookup and the family lock, because the user was deleted, the request returns 401 and writes nothing (ADR-0024 item 12).
+ - **Password change or reset** sets `revoked_at` on every active family of the user, in the same transaction as the hash update (rule 24).
+ 
+ ### 4.3 RefreshToken (`refresh_tokens`)
+@@ -316,15 +316,15 @@
+ | Attribute | Type | Null | Default | Rule | Enforced by | Source |
+ |---|---|---|---|---|---|---|
+ | `id` | `uuid` | no | `gen_random_uuid()` | Primary key (internal) | DB | — |
+-| `user_id` | `uuid` | no | — | FK → `users(id)` `ON DELETE CASCADE`. **Unique**: at most one pending token per user. | DB | SEC-AUTH-06, SEC-DATA-07, DP-08 |
++| `user_id` | `uuid` | no | — | FK → `users(id)` `ON DELETE CASCADE`. **Unique**: at most one pending token per user. | DB | SEC-AUTH-06, SEC-DATA-07, DP-08 (ADR-0031) |
+ | `token_hash` | `bytea` | no | — | SHA-256 of the ≥256-bit token. Unique. 32 bytes. | DB | SEC-AUTH-06 |
+ | `created_at` | `timestamptz` | no | `now()` | — | DB | — |
+ | `expires_at` | `timestamptz` | no | — | `created_at` + 30 minutes | App (value); DB (`expires_at > created_at`) | SEC-AUTH-06 |
+ 
+-The lifecycle of a reset token (DP-08):
++The lifecycle of a reset token (DP-08, recorded in ADR-0031):
+ 
+-- **Issuing** (background task, ADR-0011) **replaces** any existing row for the user (upsert on `user_id`). Issuing a new token therefore invalidates the previous one (SEC-AUTH-06).
+-- **Successful completion deletes the row.** This makes the token single-use. It happens in the same transaction that changes the password hash and revokes all families (ADR-0005 rule 24).
++- **Issuing** (background task, ADR-0011) **replaces** any existing row for the user (upsert on `user_id`). Issuing a new token therefore invalidates the previous one (SEC-AUTH-06). The task first locks the user `FOR KEY SHARE`; if the user is gone, no row is written. The row is committed before the email is sent (ADR-0028).
++- **Successful completion deletes the row.** This makes the token single-use. It happens in the same transaction that changes the password hash and revokes all families (ADR-0005 rule 24). The row is found by hash without a lock, then locked and revalidated in that transaction (section 11.4; ADR-0025, ADR-0031).
+ - **A password change through the profile** also deletes the row, so a pending token stops working once the password changes (SEC-AUTH-06).
+ - **Lazy cleanup (DQ-06).** There is no scheduled cleanup job in v1.0. An expired row may remain temporarily; it is replaced (or deleted) when the user makes a new reset request, deleted when the user changes their password, and deleted with the user. **An expired token is never usable**: completion rejects any row whose `expires_at` is not later than the current time from the injected clock (ADR-0011), whether or not the row still exists.
+ 
+@@ -332,19 +332,19 @@
+ 
+ | Attribute | Type | Null | Default | Rule | Enforced by | Source |
+ |---|---|---|---|---|---|---|
+-| `scope` | `text` | no | — | `CHECK (scope IN ('sign_in','reset_request','reset_complete','reset_complete_ip'))` | DB | ADR-0022 item 2; DQ-09 (`reset_complete_ip`, approved) |
+-| `key_version` | `smallint` | no | — | HMAC key version; `CHECK (key_version > 0)` | DB | ADR-0022 items 3 and 7 |
+-| `subject` | `bytea` | no | — | HMAC-SHA256 output, 32 bytes. Never a raw email or a raw IP address. | DB (length) | ADR-0022 item 2, DQ-09 |
+-| `window_start` | `timestamptz` | no | — | Start of the fixed window | App | ADR-0022 item 4 |
+-| `window_end` | `timestamptz` | no | — | `window_start` + the scope's window length; `CHECK (window_end > window_start)` | DB (check); app (value) | ADR-0022 item 9 |
++| `scope` | `text` | no | — | `CHECK (scope IN ('sign_in','reset_request','reset_complete','reset_complete_ip'))` | DB | ADR-0023 item 2; DQ-09 (`reset_complete_ip`, approved; ADR-0023) |
++| `key_version` | `smallint` | no | — | HMAC key version; `CHECK (key_version > 0)` | DB | ADR-0023 items 3 and 7 |
++| `subject` | `bytea` | no | — | HMAC-SHA256 output, 32 bytes. Never a raw email or a raw IP address. | DB (length) | ADR-0023 item 2, DQ-09 |
++| `window_start` | `timestamptz` | no | — | Start of the fixed window | App | ADR-0023 item 4 |
++| `window_end` | `timestamptz` | no | — | `window_start` + the scope's window length; `CHECK (window_end > window_start)` | DB (check); app (value) | ADR-0023 item 9 |
+ | `count` | `integer` | no | — | `CHECK (count > 0)` | DB | ADR-0007 |
+ 
+-- **Primary key:** `(scope, key_version, subject, window_start)`. This is the conflict target of the atomic upsert increment (ADR-0022 item 5).
+-- **No foreign key and no email column** (ADR-0022). Account deletion deletes matching rows explicitly (ADR-0017 rule 6, ADR-0022 item 10).
++- **Primary key:** `(scope, key_version, subject, window_start)`. This is the conflict target of the atomic upsert increment (ADR-0023 item 5).
++- **No foreign key and no email column** (ADR-0023). Account deletion deletes matching rows of the email-keyed scopes explicitly (ADR-0017 rule 6, ADR-0023 item 10).
+ - **`window_end` is stored** so that the bounded sweep can remove expired rows with one indexed range condition (`window_end < now − grace`), whatever each scope's window length is (DP-12).
+-- **Reset-completion limits (DQ-09, approved).** Password-reset completion uses two counters:
+-  - **Account-based**, scope `reset_complete`: the subject is the ADR-0022 HMAC of the account's normalised email. It is an email-keyed scope, so account deletion removes it (ADR-0022 item 10).
+-  - **IP-based**, scope `reset_complete_ip`: the subject is the HMAC, under the same ADR-0022 keys and rotation, of the client IP address. It limits abuse across many accounts from one address. It is not linked to any user, so account deletion does not touch it; it expires through the bounded sweep.
++- **Reset-completion limits (DQ-09, approved; ADR-0023 item 12).** Password-reset completion uses two counters:
++  - **Account-based**, scope `reset_complete`: the subject is the ADR-0023 HMAC of the account's normalised email. It is an email-keyed scope, so account deletion removes it (ADR-0023 item 10).
++  - **IP-based**, scope `reset_complete_ip`: the subject is the HMAC, under the same ADR-0023 keys and rotation, of the client IP address. It limits abuse across many accounts from one address. It is not linked to any user, so account deletion does not touch it; it expires through the bounded sweep.
+ 
+   Which counters apply depends only on whether the **hash of the submitted token** matches a row in `password_reset_tokens`:
+ 
+@@ -356,14 +356,17 @@
+   Consequences of the data model (DP-08, DQ-06): an expired token whose row still exists identifies its account. A token that was already used, replaced by a newer request or removed by a password change has no row, so only the IP-based counter applies.
+ 
+ - **Checking and incrementing use the same counters (DQ-09, approved v0.7).**
+-  - (a) The service looks up the token hash once, at the start of the completion transaction (the row read of section 11.4). That lookup decides the **applicable set**: {IP} or {IP, account}.
++  - (a) The service looks up the token hash once, without a lock, in the read transaction that precedes the credential work (MD-1; section 11.4; ADR-0023 item 12, ADR-0025). That lookup decides the **applicable set**: {IP} or {IP, account}.
++
++    *Historical note (v0.7 wording of rule (a), approved 2026-12-13):* "The service looks up the token hash once, at the start of the completion transaction (the row read of section 11.4)." Revised by D4 C-1 and MD-1 (scope v0.7, approved) as recorded in ADR-0023 item 12 and ADR-0025; governance report v0.4 R-D3-03. The meaning (one lookup fixes the set) is unchanged.
++
+   - (b) If an account is identified, its normalised email is read and copied into a local variable together with the client IP, so both subjects survive the rollback of ADR-0021.
+-  - (c) The **check** sums, across key versions (ADR-0022 item 6), exactly the counters in the applicable set. The request is refused with 429 if any of them has reached its limit.
++  - (c) The **check** sums, across key versions (ADR-0023 item 6), exactly the counters in the applicable set. The request is refused with 429 if any of them has reached its limit.
+   - (d) Counters are incremented **only** when an attempt passes the rate-limit check at (c) and then fails reset-token completion (for example because the token is expired or the new password is refused). The ADR-0021 S2 transaction then increments exactly the counters in the same applicable set, using the saved subjects. The set is not recomputed, so a concurrent change to the token row between (a) and (d) cannot make the increment differ from the check.
+   - (e) A **successful** reset completion increments **neither** counter.
+   - A request **refused with HTTP 429** at the check (c) increments **neither** counter. It writes nothing.
+ - Limit values are configuration (ADR-0007) and are set so that users sharing one address are not blocked unnecessarily.
+-- The table structure is unchanged: both subjects are opaque 32-byte HMACs. Section 14.3 lists the follow-up items (the ADR-0022 extension, the client address and the limit values).
++- The table structure is unchanged: both subjects are opaque 32-byte HMACs. Section 14.3 lists the follow-up item for the client address and the limit values (F-08; ADR-0023 item 13).
+ 
+ ### 4.6 Account (`accounts`)
+ 
+@@ -431,7 +434,7 @@
+ | `created_at`, `updated_at` | `timestamptz` | no | `now()` | — | DB / app | — |
+ 
+ - **Unique** `(user_id, category_id, currency, month)` (FR-BUD-02). This is also the conflict that rejects category reassignment with 409 (FR-CAT-05, ADR-0018).
+-- **App-enforced:** the category must be the user's own or a system category (ADR-0017 rule 5).
++- **App-enforced:** the category must be the user's own or a system category (ADR-0017 rule 5). A write that sets the category checks this with the requester-scoped category lock statement (ADR-0024 item 5).
+ 
+ ### 4.9 Transfer (`transfers`)
+ 
+@@ -501,22 +504,24 @@
+ | Income, expenses, net (FR-REP-01) | Σ `amount` where `kind = 'income'` (or `'expense'`), grouped by `currency` | No | No |
+ | Spending by category (FR-REP-02) | Σ `amount` where `kind = 'expense'`, grouped by `currency, category_id` | No | No |
+ | Budget spent (FR-BUD-04) | Σ `amount` where `kind = 'expense'`, the budget's category, entry date in the budget month, and `currency` equal to the budget's currency | No | No |
++| Budget remaining (FR-BUD-04) | Budget amount minus budget spent (D2 §4.3) | No | No |
+ 
+ Using `ledger_entries.currency` is valid because the composite FK keeps it equal to the account currency. A budget's "accounts of the budget's currency" (FR-BUD-04) is therefore a plain filter on the entry.
+ 
+ ### 5.3 Aggregate amounts (DQ-08)
+ 
+ - **Individual values** keep the FR-TXN-03 limit: every stored money value (transaction amount, transfer amount, budget amount, opening balance) is at most 999,999,999,999.99 in absolute value (C-14).
+-- **Balances and report aggregates may exceed that limit.** This covers account balances, balance totals, income, expense and net figures, spending by category, monthly trends and budget spent.
++- **Balances and report aggregates may exceed that limit.** This covers account balances, balance totals, income, expense and net figures, spending by category, monthly trends, budget spent and budget remaining. Budget remaining is derived as the budget amount minus budget spent; because spent is an aggregate, remaining can fall outside the individual limit. The budget amount itself is a stored individual value and keeps the individual limit (D2 §4.3).
++- **API types (D2 §4.3).** Aggregates are returned through the output-only `AggregateMoney` type; individual values through `Money`.
+ - **Arithmetic is exact:** PostgreSQL `SUM` over `numeric` (unconstrained result, section 1.4) and Python `Decimal`; never floating point (NFR-REL-03).
+-- **Supported aggregate range (approved, DQ-08):** absolute value at most **999,999,999,999,999,999.99**, using `NUMERIC(20,2)`: 18 integer digits and 2 decimals.
++- **Supported aggregate range (approved, DQ-08; ADR-0032):** absolute value at most **999,999,999,999,999,999.99**, using `NUMERIC(20,2)`: 18 integer digits and 2 decimals.
+   - It is one million times the individual maximum.
+   - 20 significant digits stay well inside Python's default `Decimal` precision of 28 digits, so additions in the application remain exact and are never rounded by the `Decimal` context.
+ - **Controlled error.** The service checks each aggregate against this range after computing it and before returning it. A value outside the range produces a controlled error response, never an unhandled exception or a silently rounded value. The status code and error code belong to D5 and D6.
+ - **Storage is unaffected.** Aggregates are never stored (FR-ACC-04).
+ - **Tests (inputs to D8):**
+-  - T-AGG-1: a balance or report total above 999,999,999,999.99 but inside the aggregate range is returned exactly.
+-  - T-AGG-2: a total outside the aggregate range returns the controlled error.
++  - T-AGG-1: a balance, report total or budget remaining above 999,999,999,999.99 in absolute value but inside the aggregate range is returned exactly.
++  - T-AGG-2: a balance, report total or budget remaining outside the aggregate range returns the controlled error.
+ 
+ ### 5.4 Transfer invariants
+ 
+@@ -529,7 +534,7 @@
+ | At most one out leg and one in leg | `UNIQUE (transfer_id, kind)` (DB) |
+ | **Exactly** two legs | `transfers` service writes both legs in the same transaction (ADR-0008, ADR-0020) (App) |
+ | The out leg is in `from_account_id` and the in leg in `to_account_id` | `transfers` service (App) |
+-| Leg amount and date equal the transfer's amount and date | `transfers` service, on create and update (App) |
++| Leg amount and date equal the transfer's amount and date | `transfers` service, on create and update (App). On edit it writes the header, then the out leg, then the in leg, each statement affecting exactly one row; otherwise the transaction rolls back (ADR-0024 item 9, ADR-0030) |
+ | Deleting a transfer deletes both legs | `ON DELETE CASCADE` from the transfer (DB, FR-TRF-05) |
+ 
+ The four app-enforced invariants cannot be expressed declaratively without triggers or deferred constraint triggers (DP-06). They are covered by:
+@@ -561,7 +566,7 @@
+ - a transfer leg whose user or currency differs from its transfer;
+ - an entry whose currency differs from its account's currency.
+ 
+-**Not enforceable by a foreign key.** "A category reference (from an entry or a budget) points to the user's own category or a system category." A system category has a null owner, so a composite key with `user_id` cannot match it. The service enforces this (ADR-0017 rule 5). Isolation tests (AC-03) try to use another user's category for an entry and for a budget.
++**Not enforceable by a foreign key.** "A category reference (from an entry or a budget) points to the user's own category or a system category." A system category has a null owner, so a composite key with `user_id` cannot match it. The service enforces this (ADR-0017 rule 5) through the requester-scoped category lock statement (ADR-0024 item 5). Isolation tests (AC-03) try to use another user's category for an entry and for a budget.
+ 
+ ---
+ 
+@@ -599,10 +604,10 @@
+ 
+ **This reasoning must be proved, not assumed** (ADR-0017 condition). D8 includes:
+ 
+-- **T-DEL-1.** Delete a user who has accounts, entries, transfers, user categories (used by entries and budgets), budgets, token families, refresh tokens, a reset token and rate-limit counters. The deletion succeeds.
++- **T-DEL-1.** Delete a user who has accounts, entries, transfers, user categories (used by entries and budgets), budgets, token families, refresh tokens, a reset token and email-keyed rate-limit counters. The deletion succeeds.
+ - **T-DEL-2.** The same setup with `RESTRICT` in place of `NO ACTION`, in a disposable schema. This documents the failure mode, so a future change to `RESTRICT` is caught.
+-- **T-DEL-3.** Deleting an account with entries or transfers fails with a foreign-key violation. This is the database backstop; the API returns a 409 from the service check first.
+-- **T-DEL-4.** Deleting a category referenced by entries or budgets fails with a foreign-key violation.
++- **T-DEL-3.** Deleting an account with entries or transfers fails with a foreign-key violation. This is the database backstop. Through the API, financial-account deletion locks the account `FOR UPDATE` before the in-use check and returns 409 first (DP-16, ADR-0024 item 7; T-ACC-DEL-1, D4 v0.2 §6.4).
++- **T-DEL-4.** Deleting a category referenced by entries or budgets fails with a foreign-key violation. This is a direct database test of the backstop. Through the API, the category locks of section 11.3 fail first, and the foreign-key path is never expected (ADR-0026 item 4).
+ 
+ ### 7.3 Immutability enforced through foreign keys
+ 
+@@ -611,17 +616,20 @@
+ | An account's currency cannot change once it has entries or transfers (FR-ACC-07) | `accounts.currency` is part of the referenced key `(id, user_id, currency)`. Updating it while referenced violates the `NO ACTION` FKs. |
+ | A category's type cannot change (FR-CAT-03) | Once referenced, `categories.type` is protected the same way through `(id, type)`. While unreferenced, the service refuses the change; the API never accepts `type` on update. |
+ 
+-### 7.4 User deletion (ADR-0017)
++### 7.4 User deletion (ADR-0017, ADR-0025)
+ 
+-One transaction (ADR-0020):
++User deletion follows the credential pattern of ADR-0025:
+ 
+-- (a) Lock the user row (`FOR UPDATE`). **DP-15A (approved)**: ADR-0017 does not specify this lock. It is chosen to match ADR-0005 rule 24, and it makes a concurrent sign-in (`FOR SHARE`, rule 25) or password change wait for the deletion.
+-- (b) Delete the user's rate-limit counters for every email-keyed scope and every configured key version (ADR-0022 item 10).
+-- (c) Delete the user row. Cascades remove every user-owned row.
+-- (d) Commit.
++- **Read.** Load the user and copy the user ID, the normalised email and the stored password hash into local variables. End the read transaction (ADR-0020 rule 9 mechanism, ADR-0025 item 7).
++- **Credential work.** Verify the confirmation password with no transaction, connection or row lock held (ADR-0025 item 1).
++- **Locked transaction.** The deletion itself is one transaction:
++  - (a) Lock the user row (`FOR UPDATE`) first, and re-check that the stored hash still equals the copied one. If the user is gone or the hash changed, roll back and write nothing (ADR-0025 items 3 and 4). **DP-15A (approved; ADR-0024 item 11)**: ADR-0017 does not specify this lock. It is chosen to match ADR-0005 rule 24, and it makes a concurrent sign-in (`FOR SHARE`, rule 25), password change or ordinary write (`FOR KEY SHARE`) wait for the deletion.
++  - (b) Delete the user's rate-limit counters for every email-keyed scope (`sign_in`, `reset_request`, `reset_complete`) and every configured key version (ADR-0023 item 10). `reset_complete_ip` counters are not linked to the user; they expire through the bounded sweep.
++  - (c) Delete the user row. Cascades remove every user-owned row.
++  - (d) Commit.
+ 
+ **The two-user test (ADR-0017):**
+-- After deleting A, A has zero rows in every user-owned table and zero rate-limit counters.
++- After deleting A, A has zero rows in every user-owned table and zero email-keyed rate-limit counters (`sign_in`, `reset_request`, `reset_complete`) under every configured key version. `reset_complete_ip` counters cannot be attributed to a user and are not part of this check (ADR-0023 item 10).
+ - B's row counts are unchanged.
+ - The system categories are unchanged, and B can still use them.
+ - A's refresh tokens are rejected.
+@@ -640,7 +648,7 @@
+ | C-02 | `role = 'user'`, `status = 'active'` | `users` | NFR-MNT-06 | SRS; DP-04 |
+ | C-03 | Unique `token_hash` | `refresh_tokens`, `password_reset_tokens` | SEC-AUTH-03, SEC-AUTH-06 | SRS; ADR-0005 |
+ | C-04 | One unused refresh token per family (partial unique) | `refresh_tokens` | ADR-0005 rule 12 | DP-07 |
+-| C-05 | One pending reset token per user | `password_reset_tokens` | SEC-AUTH-06 | DP-08 |
++| C-05 | One pending reset token per user | `password_reset_tokens` | SEC-AUTH-06 | DP-08 (ADR-0031) |
+ | C-06 | Account name unique per user, case-sensitive | `accounts` | FR-ACC-02 | SRS; DQ-01 |
+ | C-07 | Account type values | `accounts` | FR-ACC-01 | SRS |
+ | C-08 | Category names unique, case-insensitive, per owner and type | `categories` | FR-CAT-04 | SRS |
+@@ -657,11 +665,11 @@
+ | C-19 | At most one leg of each kind per transfer | `ledger_entries` | ADR-0004 | ADR-0004; DP-01 |
+ | C-20 | Text lengths: description ≤ 255, notes ≤ 2,000 | `ledger_entries`, `transfers` | FR-TXN-01, FR-TRF-01 | SRS |
+ | C-21 | Currency code format | all currency columns | FR-CUR-04 | SRS; DP-05 |
+-| C-22 | Hash and HMAC lengths (32 bytes) | token and counter tables | SEC-AUTH-03, SEC-AUTH-06, ADR-0022 | ADR-0005, ADR-0022 |
+-| C-23 | Counter positive; window end after start; scope values (including `reset_complete_ip`). For reset completion, the check and the failure increment use the same applicable set: the IP-based counter always, and the account-based counter only when the token hash matches a reset-token row. Increments only after the check passes and completion then fails; none on 429 or on success (4.5). | `rate_limit_counters` | ADR-0007, ADR-0022, SEC-AUTH-04 | ADR-0022; DP-12; DQ-09 |
++| C-22 | Hash and HMAC lengths (32 bytes) | token and counter tables | SEC-AUTH-03, SEC-AUTH-06, ADR-0023 | ADR-0005, ADR-0023 |
++| C-23 | Counter positive; window end after start; scope values (including `reset_complete_ip`). For reset completion, the check and the failure increment use the same applicable set: the IP-based counter always, and the account-based counter only when the token hash matches a reset-token row. Increments only after the check passes and completion then fails; none on 429 or on success (4.5). | `rate_limit_counters` | ADR-0007, ADR-0023, SEC-AUTH-04 | ADR-0023; DP-12 (ADR-0031); DQ-09 (ADR-0023) |
+ | C-24 | At most 2 decimal places on money **input**. **Not enforced by the database**, which rounds (section 1.4); enforced only by the `Money` type and proved by T-MON-1 to T-MON-4. | application, all money inputs | FR-TXN-03, AC-05 | SRS; D2 §4.3 |
+ | C-25 | Text lengths: `email` ≤ 254; `full_name`, account `name` and category `name` 1 to 100 characters | `users`, `accounts`, `categories` | SEC-DATA-03 | DQ-02 |
+-| C-26 | Aggregates within ±999,999,999,999,999,999.99 (`NUMERIC(20,2)`), otherwise a controlled error | application (balances and reports) | FR-ACC-04, FR-REP-01 to 06, NFR-REL-03 | DQ-08 |
++| C-26 | Aggregates within ±999,999,999,999,999,999.99 (`NUMERIC(20,2)`), otherwise a controlled error | application (balances, reports, budget spent and remaining) | FR-ACC-04, FR-BUD-04, FR-REP-01 to 06, NFR-REL-03 | DQ-08 (ADR-0032); D2 §4.3 |
+ 
+ The **Basis** column shows whether a constraint implements an approved requirement or ADR, or rests on an approved D3 decision (DP or DQ). C-24 is listed here because it is easy to assume the column enforces it.
+ 
+@@ -673,10 +681,10 @@
+ - an expired reset token is never usable (DQ-06);
+ - valid IANA time zone;
+ - date not later than the user's today;
+-- accounts must be active for new entries or transfers;
+-- a category reference must be the user's own or a system category;
++- accounts must be active for new entries or transfers, checked under the account lock (ADR-0024 item 6);
++- a category reference must be the user's own or a system category, checked by the requester-scoped category lock statement (ADR-0024 item 5);
+ - a user category name must not clash with a system name;
+-- exactly two transfer legs that match the transfer;
++- exactly two transfer legs that match the transfer; on edit, each of the three write statements affects exactly one row (ADR-0024 item 9);
+ - one-way `used_at` and `revoked_at` markers;
+ - password policy;
+ - email normalisation.
+@@ -698,7 +706,7 @@
+ | I-05 | `refresh_tokens` | partial unique `(family_id) WHERE used_at IS NULL` | C-04 |
+ | I-06 | `password_reset_tokens` | unique `(user_id)`; unique `(token_hash)` | C-05; reset completion lookup |
+ | I-07 | `rate_limit_counters` | primary key `(scope, key_version, subject, window_start)` | Aggregated check, upsert |
+-| I-08 | `rate_limit_counters` | `(window_end)` | Bounded sweep (ADR-0022 item 9) |
++| I-08 | `rate_limit_counters` | `(window_end)` | Bounded sweep (ADR-0023 item 9) |
+ | I-09 | `accounts` | unique `(user_id, name)`, case-sensitive (DQ-01) | C-06; account list per user |
+ | I-10 | `accounts` | unique `(id, user_id, currency)` | Composite FK target |
+ | I-11 | `categories` | the two partial unique indexes of section 4.7; unique `(id, type)` | C-08; composite FK target; list per user |
+@@ -730,7 +738,7 @@
+ | Budget spent for a month | `user_id`, `category_id`, `kind = 'expense'`, month range, `currency` | I-21 |
+ | Account has entries (FR-ACC-06 and 07) | `EXISTS` on `account_id` | I-18; `transfers` via I-16 |
+ | Refresh | `token_hash = ?`, then `token_families` `FOR UPDATE` by `id` | I-03, primary key |
+-| Rate-limit check | Sum over `(scope, key_version, subject, window_start)` for one or two key versions | I-07 |
++| Rate-limit check | Sum over `(scope, key_version, subject, window_start)` for one or two key versions, per applicable scope (one or two scopes for reset completion, ADR-0023 item 12) | I-07 |
+ 
+ **Pagination.** Offset pagination with a total count is what the SRS requires (FR-TXN-05). The sort order always ends with `id`, so pages are stable.
+ 
+@@ -738,7 +746,7 @@
+ 
+ ---
+ 
+-## 10. Authentication data model (ADR-0005, ADR-0021, ADR-0022)
++## 10. Authentication data model (ADR-0005, ADR-0021, ADR-0023, ADR-0025, ADR-0031)
+ 
+ | ADR-0005 rule | Data support |
+ |---|---|
+@@ -748,14 +756,14 @@
+ | 13: every operation locks the family row first | `token_families` primary key lookup `FOR UPDATE` |
+ | 15: refresh classification in a fixed order | Reads of `revoked_at`, `expires_at`, `used_at` under the family lock |
+ | 23: sign-out revokes the family | `UPDATE token_families SET revoked_at` |
+-| 24: password change or reset (`FOR UPDATE` on user) revokes all families | I-02 |
+-| 25: sign-in `FOR SHARE` on user, hash re-check | `users.password_hash` |
++| 24: password change or reset (`FOR UPDATE` on user) revokes all families | I-02. The new hash is computed before the locked transaction; the transaction revalidates what was copied (ADR-0025 items 2, 3 and 8) |
++| 25: sign-in `FOR SHARE` on user, hash re-check | `users.password_hash`. A changed hash or a vanished user gives 401 and is not counted as a failed attempt (ADR-0025 item 6) |
+ | ADR-0021 S3: reuse revocation in a fresh transaction | Re-read of `token_families` by `id`: a missing row means the user was deleted, and a non-null `revoked_at` means already revoked |
+-| ADR-0021 S1, S2; ADR-0022: atomic counters | `rate_limit_counters` primary key as the upsert target |
++| ADR-0021 S1, S2; ADR-0023 items 5 and 14: atomic counters; S2 covers the whole applicable reset-completion set | `rate_limit_counters` primary key as the upsert target |
+ 
+ **Retention**
+ 
+-- **Retained in v1.0 (DQ-07).** Used refresh-token rows and revoked token-family rows are kept rather than deleted. They preserve evidence for security investigations and troubleshooting.
++- **Retained in v1.0 (DQ-07, ADR-0031).** Used refresh-token rows and revoked token-family rows are kept rather than deleted. They preserve evidence for security investigations and troubleshooting.
+ - They are removed only when the user is deleted (cascade, SEC-DATA-07).
+ - Each refresh adds one row, so storage grows with use. A formal retention and cleanup policy may be introduced later, based on measured storage requirements (ADR-0003 measurements).
+ 
+@@ -763,46 +771,105 @@
+ 
+ ## 11. Data integrity and concurrency
+ 
++**Lock order and lock modes (ADR-0024).** The global lock order, the lock mode of each operation and the user-row lock on write routes are defined by ADR-0024 items 1 to 4 and are not repeated in full here. In short:
++- the order is the user row, then the reset-token row, then token families, then categories (ascending `id`), then accounts (ascending `id`), then the existing rows being changed;
++- an operation takes only the locks it needs, with one single-row locking statement per row;
++- write routes take the user `FOR KEY SHARE` through the write-specific `current_user`; a user that is gone gives 401 (ADR-0024 item 4).
++
++The subsections below restate only the storage-specific rules that D3 decided (DP-08, DP-09, DP-15A, DP-15B, DP-16), in their binding form. How a deadlock (SQLSTATE 40P01) is reported, and whether anything retries after it, is deferred to D5 and D6 (ADR-0024 item 13).
++
+ ### 11.1 General rules
+ 
+-- Every multi-row write runs in one service-owned transaction (ADR-0008, ADR-0020).
++- Every multi-row write runs in one service-owned transaction (ADR-0008, ADR-0020). Credential flows have a read transaction first and then one write transaction (ADR-0025).
+ - Uniqueness races are resolved by the database. A unique violation becomes 409 (ADR-0009) for email, account name, category name, budget and transfer legs.
+ - Foreign-key checks lock the referenced row with `FOR KEY SHARE`. This serialises, for example:
+   - inserting an entry against deleting its category;
+   - inserting a transfer against deleting its account.
+ 
+-  The later operation either sees the change or fails with a foreign-key violation. It never produces an orphan.
+-
+-### 11.2 Account state checks (DP-09)
+-
+-"The account must be active for a new entry or transfer" (FR-ACC-05) is an app rule. It races with a concurrent archive:
+-
+-- When a service writes an entry or a transfer, it reads the involved account rows with `SELECT … FOR SHARE` in the same transaction.
+-- Archiving, unarchiving, renaming and changing the currency update the account row, which conflicts with `FOR SHARE`.
+-- Under `READ COMMITTED`, a writer that waited sees the committed `archived_at` and rejects the write.
+-- A **transfer** locks its two accounts **in ascending `id` order**, to avoid deadlocks between two transfers in opposite directions.
++  The later operation either sees the change or fails with a foreign-key violation. It never produces an orphan. For category references, the category lock (ADR-0024 item 5) prevents the foreign-key path (section 11.3).
+ 
+-### 11.3 Category deletion with reassignment (ADR-0018)
++### 11.2 Account locks (DP-09, DP-16; ADR-0024 items 6 to 9)
+ 
+-One transaction:
++"The account must be active for a new entry or transfer" (FR-ACC-05, with requirements-change register RC-01) is an app rule. It races with a concurrent archive. DP-09 in its binding form (ADR-0024 item 6):
+ 
+-- (a) Lock the category being deleted (`FOR UPDATE`). **DP-15B (approved)**: ADR-0018 does not specify this lock. `FOR UPDATE` conflicts with the `FOR KEY SHARE` lock taken by foreign-key checks, so concurrent inserts that reference the category wait for this transaction.
+-- (b) Verify the replacement (owned or system, same type).
+-- (c) Run the registered reassigners: `ledger_entries` first, then `budgets`. A budget conflict raises `Conflict` and the whole transaction rolls back (FR-CAT-05).
+-- (d) Delete the category.
+-
+-A concurrent insert referencing the old category is serialised by the foreign-key share lock. It either completes first, and is then reassigned by step (c) if its statement ran before, or step (d) fails safely with a foreign-key violation, or the insert waits and then fails its FK check after the delete. In every case no orphan or wrong-type reference can exist.
++- **Transaction create and edit** lock `FOR SHARE` only the **resulting** account, by `id` and requester. A source account that a move leaves is not locked.
++- **Transfer create and edit** lock both accounts `FOR SHARE`, each by its own single-row statement, in ascending `id` order. Two transfers in opposite directions therefore lock the same two accounts in the same order.
++- **Deleting a transaction or a transfer** takes no account lock and no account state check.
++- Archiving, unarchiving, renaming and changing the currency update the account row, which conflicts with `FOR SHARE`. Under `READ COMMITTED`, a writer that waited sees the committed `archived_at` and rejects the write.
++- **Edits after the account lock.**
++  - A transaction edit then locks the entry `FOR UPDATE` last and re-checks each validation field that the request did not supply (`account_id`, `kind`). A concurrent change gives 409, with nothing written and no automatic retry (ADR-0024 item 8).
++  - A transfer edit locks the transfer header `FOR UPDATE` after both accounts. It then writes the header, the out leg and the in leg, each statement affecting exactly one row (ADR-0024 item 9).
++
++**Financial-account deletion (DP-16; ADR-0024 item 7).**
++1. After the user `FOR KEY SHARE` lock, the account is locked with `SELECT … FROM accounts WHERE id = :id AND user_id = :requester FOR UPDATE`. 0 rows gives 404.
++2. Only then is the in-use check run. While the lock is held, no entry, transfer or move-in can reach the account, because each needs `FOR SHARE` on it, so the check is authoritative. In use gives 409.
++3. The `NO ACTION` foreign keys remain the backstop (section 7.2, T-DEL-3, T-ACC-DEL-1).
++
++### 11.3 Category deletion with reassignment (DP-15B; ADR-0018, ADR-0024 item 5, ADR-0026)
++
++One transaction, after the user row `FOR KEY SHARE` lock (ADR-0024 item 4).
++
++**With a replacement (ADR-0026 item 1)**
++- (a) **Same-category rejection.** If the replacement ID equals the ID of the category being deleted, the request is rejected before any category lock is taken (code in D5).
++- (b) **Category locks (DP-15B as recorded).** Both categories are locked, each by its own single-row statement, in ascending `id` order:
++  - the category to delete with `WHERE id = :x AND user_id = :requester FOR UPDATE`;
++  - the replacement with `WHERE id = :y AND (user_id = :requester OR user_id IS NULL) FOR KEY SHARE`.
++- (c) **Five-point re-check** under both locks, before any reassignment:
++  - the deleted category still exists and belongs to the requester;
++  - the replacement still exists;
++  - the replacement is the requester's own or a system category;
++  - both categories have the same type;
++  - the replacement is not the deleted category.
++
++  A failure rolls back with nothing modified.
++- (d) Run the registered reassigners: `ledger_entries` first, then `budgets`. A budget conflict raises `Conflict` (409) and the whole transaction rolls back (FR-CAT-05).
++- (e) Delete the category and commit.
++
++**Without a replacement (ADR-0026 item 2)**
++1. Lock the category with `WHERE id = :x AND user_id = :requester FOR UPDATE`. 0 rows gives 404.
++2. Run the in-use check through both registered implementations.
++3. If the category is in use, fail, because a replacement is required (code in D5). Otherwise delete the category and commit.
++
++**Writes that reference a category.**
++- A write that sets a category reference (a create, or an edit whose request contains `category_id`) locks that category `FOR KEY SHARE` first, with the requester-or-system predicate (ADR-0024 item 5). If the category is being deleted, the write waits, then finds 0 rows and fails with "category not found", never with a raw foreign-key violation.
++- An edit that keeps its category takes no category lock. It is reassigned with its edit applied, because it writes only the columns its request supplies, plus `updated_at` (ADR-0027, ADR-0033).
++- The foreign keys remain a backstop (T-DEL-4) and are never the expected failure path (ADR-0026 item 4).
++- In every case no orphan or wrong-type reference can exist.
+ 
+ ### 11.4 Token and counter concurrency
+ 
+-These are defined by ADR-0005, ADR-0021 and ADR-0022 and are not repeated here. The data model supports them with:
++These are defined by ADR-0005, ADR-0021, ADR-0023, ADR-0024 (items 2 and 12), ADR-0025 and ADR-0028 and are not repeated here. The data model supports them with:
+ 
+ - the family row as the single lock target;
+ - one-way markers;
+ - the partial unique index I-05;
+ - the counter primary key as the upsert conflict target.
+ 
+-**Reset-token completion (DP-08).** The service reads the token row `FOR UPDATE` by `token_hash`, then deletes it in the same transaction as the password change. Two concurrent completions with the same token serialise on that row: the first deletes it, and the second finds nothing and fails.
++**Reset-token issuance (ADR-0028).** The background task locks the user `FOR KEY SHARE`. If the user is gone, it writes no row. Otherwise it upserts the user's reset-token row and commits before the email is sent.
++
++**Reset-token completion (DP-08 as recorded in ADR-0031; ADR-0025).**
++1. The read transaction finds the row by `token_hash` **without a lock** (token ID, user ID, `expires_at`) and fixes the rate-limit counter set (section 4.5, rule (a)).
++2. After the credential work, the locked transaction takes the user `FOR UPDATE`, then the reset-token row `FOR UPDATE` by its ID and hash.
++3. It revalidates the row: it still exists, belongs to the same user, and its `expires_at` is later than the request's single `now`.
++4. It deletes the row in the same transaction as the password change and the revocation of all families.
++
++Two concurrent completions with the same token serialise on the user and token rows: the first deletes the row, and the second fails its revalidation.
++
++### 11.5 Edits of budgets and other existing rows (ADR-0024 item 10, ADR-0027, ADR-0033)
++
++- **Budget edit (ADR-0024 item 10).** After the user lock:
++  1. the category is locked `FOR KEY SHARE` if the request contains `category_id`;
++  2. the budget is locked `FOR UPDATE` by `id` and requester, last;
++  3. the resulting budget is revalidated against FR-BUD-01 only;
++  4. only the supplied columns, plus `updated_at`, are written (ADR-0027, ADR-0033), and the unique key C-10 gives 409.
++- **Budget delete** is a `DELETE` by `id` and requester, with no category lock.
++- **Budget copy (FR-BUD-06).** Its concurrency and lock order are **not decided** (ADR-0024 Consequences). See follow-up F-10.
++- **Changed columns only (ADR-0027; ADR-0033, Proposed).** Every partial update writes only the columns its request supplies, plus `updated_at`:
++  - **empty PATCH** (no supplied field): no lock beyond the route's user lock, no `UPDATE`, `updated_at` unchanged;
++  - **at least one supplied field**, whether or not its value differs from the stored value: all locks and checks of the resource apply (a supplied `category_id` takes the category lock even with the current value), and one `UPDATE` sets exactly the supplied columns plus `updated_at`;
++  - **transfer edit** with at least one supplied field: all three statements of ADR-0024 item 9; the header sets its supplied columns plus `updated_at`, each leg sets the supplied `amount` and `entry_date` (from `transfer_date`) plus `updated_at`.
++
++  Plain ORM attribute assignment drops a same-value column from the `SET` list and therefore does not conform. The write uses a Core `update().values(...)` or marks each supplied attribute modified (ADR-0033 item 3; mechanism in D6).
+ 
+ ---
+ 
+@@ -810,19 +877,23 @@
+ 
+ | Requirement | Data model element |
+ |---|---|
+-| FR-AUTH-01 | `users.email` unique, normalised, ≤ 254 (C-01, C-25, DQ-04); `full_name` 1 to 100 (DQ-02); `role` and `status` defaults and checks (C-02); registration currency suggestion (DQ-03) |
++| FR-AUTH-01 | `users.email` unique, normalised, ≤ 254 (C-01, C-25, DQ-04); `full_name` 1 to 100 (DQ-02); `role` and `status` defaults and checks (C-02); registration currency suggestion (DQ-03; register RC-02.1; ADR-0029) |
++| FR-AUTH-12, FR-CUR-05 (register RC-02.2, RC-02.3) | No country column; only `default_currency` is stored (4.1, DQ-03, ADR-0029 item 5) |
+ | FR-AUTH-03 to 05 | `token_families`, `refresh_tokens` (section 10); retention (DQ-07) |
+ | FR-AUTH-06 | `users.full_name`, `default_currency`, `time_zone` |
+ | FR-AUTH-07 | `users.password_hash`; family revocation (I-02) |
+-| FR-AUTH-08, SEC-DATA-07 | Cascades (section 7); counter deletion (7.4) |
+-| FR-AUTH-09, SEC-AUTH-06 | `password_reset_tokens` (C-05); lazy cleanup, expired never usable (DQ-06) |
++| FR-AUTH-08, SEC-DATA-07 | Cascades (section 7); email-keyed counter deletion (7.4) |
++| FR-AUTH-09, SEC-AUTH-06 | `password_reset_tokens` (C-05); lazy cleanup, expired never usable (DQ-06); issuance and completion (11.4) |
++| SEC-AUTH-01 | `users.password_hash` holds an Argon2id string only (4.1) |
++| SEC-AUTH-05 | Counters for unknown emails use the same path and HMAC subjects (4.5; ADR-0023 item 11) |
++| SEC-AUTH-07 | Only the SHA-256 hash of a reset token is stored (4.4) |
+ | FR-ACC-01 | `accounts` columns; C-07; opening balance precision (1.4, C-24) |
+ | FR-ACC-02 | C-06, case-sensitive (DQ-01); length (C-25) |
+-| FR-ACC-03, FR-ACC-05 | `archived_at`; account locks (11.2) |
++| FR-ACC-03, FR-ACC-05 | `archived_at`; account locks on the resulting account (11.2); register RC-01.1 |
+ | FR-ACC-04, FR-REP-04 | No balance column; formula (5.2); I-18; aggregate range (5.3, C-26, DQ-08) |
+-| FR-ACC-06 | `NO ACTION` FKs from `ledger_entries` and `transfers` |
++| FR-ACC-06 | `NO ACTION` FKs from `ledger_entries` and `transfers`; account `FOR UPDATE` before the in-use check (DP-16, 11.2) |
+ | FR-ACC-07 | Composite FKs including `currency` (7.3) |
+-| FR-ACC-08 | Derived balance; single transaction |
++| FR-ACC-08 | Derived balance; single transaction; register RC-01.2 (moves to an active account of the same currency, 11.2) |
+ | FR-TXN-01, FR-TXN-03 | `ledger_entries` columns; C-13, C-14, C-20, C-24; money precision split and T-MON-1 to T-MON-5 (1.4) |
+ | FR-TXN-02 | C-16 |
+ | FR-TXN-04 to 07 | I-19, I-20; query patterns (9.2) |
+@@ -831,18 +902,25 @@
+ | FR-TRF-01 to 07 | `transfers` plus two legs (5.4); C-17, C-18, C-19, C-24; cascade to legs |
+ | FR-CAT-01, FR-CAT-02 | Ten seeded rows with `user_id IS NULL` (4.7, DQ-05) |
+ | FR-CAT-03, FR-CAT-04 | C-08, C-09; type immutability (7.3) |
+-| FR-CAT-05 | `NO ACTION` category FKs; reassignment (11.3); C-10 conflict |
++| FR-CAT-05 | `NO ACTION` category FKs; reassignment (11.3, ADR-0026); C-10 conflict |
+ | FR-BUD-01, FR-BUD-02 | `budgets`; C-10, C-11, C-12, C-24 |
+-| FR-BUD-04 | Formula (5.2); I-21 |
++| FR-BUD-03 | `budgets`; edit and delete concurrency (11.5, ADR-0024 item 10); changed columns only (ADR-0027) |
++| FR-BUD-04 | Formulas for budget spent and budget remaining (5.2); I-21; aggregate range (5.3, C-26) |
++| FR-BUD-06 | Unique C-10 (existing target budgets are skipped); concurrency not decided (11.5, F-10) |
+ | FR-REP-00, FR-REP-05 | `kind` filter; `currency` on entries; opening balance on the account |
+ | FR-REP-01 to 03, FR-REP-06 | I-20, I-14; aggregate range (5.3, C-26, DQ-08) |
+ | FR-CUR-01 to 04 | `char(3)` format checks; allow-list in the app (DP-05) |
+ | NFR-REL-02, NFR-REL-03 | Constraint summary (8); `numeric(14,2)` and `Decimal` (1.4) |
++| NFR-REL-01 | One service-owned transaction per multi-row write (11.1) |
++| NFR-REL-04 | Seeded system categories applied by migration (4.7); no manual schema change |
+ | NFR-REL-05 | `timestamptz`, `date` |
++| NFR-REL-07 | Balance recomputation and transfer-leg consistency tests (5.4) |
++| NFR-PERF-04 | Refresh tokens, reset tokens and rate-limit counters live in PostgreSQL (sections 4.3 to 4.5) |
+ | NFR-PERF-05 | Section 9 |
+ | NFR-MNT-06, SEC-AUTHZ-04 | `role` and `status` checks; not settable |
+ | SEC-AUTHZ-01, SEC-AUTHZ-02 | `user_id` on every owned table; composite FKs (6.2) |
+ | SEC-AUTHZ-05 | `uuid` keys |
++| SEC-DATA-03 | Length checks C-20, C-25 as database backstops for schema validation |
+ | SEC-AUTH-03, SEC-AUTH-04 | Hashed tokens; `rate_limit_counters`; account-based and IP-based reset-completion limits (4.5, DQ-09) |
+ 
+ ---
+@@ -851,26 +929,34 @@
+ 
+ These storage decisions were made in this document. None changes an accepted ADR. Each fills in something ADR-0004, ADR-0017 or ADR-0018 left open, or adds database enforcement of an accepted rule.
+ 
+-**Status.** The independent review of v0.1 recommended DP-01 to DP-14. DP-15, made explicit in v0.2, was split into DP-15A and DP-15B in v0.3. On 2026-12-13 the owner **approved all of them: DP-01 to DP-14, DP-15A and DP-15B.** They are incorporated unchanged. As the owner directed, they are not yet recorded as ADRs; the planned numbering is ADR-0023 onward, and small ones could be grouped.
++**Status.** The independent review of v0.1 recommended DP-01 to DP-14. DP-15, made explicit in v0.2, was split into DP-15A and DP-15B in v0.3. On 2026-12-13 the owner **approved all of them: DP-01 to DP-14, DP-15A and DP-15B.** DP-16 was approved as "proposed DP-16" by D4 decision OD-7, and its identifier was confirmed by AM-11. All 17 are **recorded in accepted ADRs** ("Recorded in" column). DP-08, DP-09 and DP-15B are recorded in revised form: the table shows the **binding ADR-recorded wording**, and the originally approved wording is kept in the historical notes below the table, with the decision that authorised each revision.
+ 
+-| ID | Decision (approved 2026-12-13) | Main alternative (rejected) | Rationale |
+-|---|---|---|---|
+-| DP-01 | One `ledger_entries` table for all four kinds | Separate tables for transactions and transfer legs | One balance query and one activity scan; matches ADR-0004 and ADR-0015 |
+-| DP-02 | Composite FKs `(account_id, user_id, currency)` and `(transfer_id, user_id, currency)`, with `currency` copied onto entries and transfers | Plain FKs with ownership and currency checked by services | The database proves same-owner, same-currency transfers (FR-TRF-03) and currency immutability (FR-ACC-07) |
+-| DP-03 | Composite FK `(category_id, kind)` → `categories(id, type)`; `budgets.category_type` fixed to `'expense'` | Type checks only in services | The database proves FR-TXN-02 and the FR-BUD-01 expense rule, and protects type immutability once used |
+-| DP-04 | `text` + `CHECK` instead of PostgreSQL enum types; v1.0 checks `role = 'user'` and `status = 'active'` | Native enums | Easier to change in migrations; the database also enforces NFR-MNT-06 |
+-| DP-05 | Database checks only the currency **format**; the allow-list stays in configuration | A `currencies` table or a `CHECK` list | FR-CUR-03 requires adding currencies without code changes, and a DB list would need a migration |
+-| DP-06 | No triggers in v1.0; non-declarative invariants are enforced by services and tests | Triggers or deferred constraint triggers for leg consistency and one-way markers | Keeps all business logic in one place (D2) and avoids hidden behaviour. The cost is reliance on tests. |
+-| DP-07 | Partial unique index: one unused refresh token per family | Rely on ADR-0005 locking only | The database also proves ADR-0005 rule 12 |
+-| DP-08 | `password_reset_tokens`: at most one row per user; replace on issue; on completion read the row `FOR UPDATE` and delete it in the password-change transaction; delete on profile password change | A row per issued token, with `used_at` and `invalidated_at` | Simplest model meeting SEC-AUTH-06; single use because the second of two concurrent completions finds no row |
+-| DP-09 | `FOR SHARE` on account rows when writing entries or transfers; transfers lock accounts in `id` order | No lock (accept a rare write to a just-archived account) | Makes FR-ACC-05 hold under concurrency |
+-| DP-10 | `uuid` v4 from `gen_random_uuid()` | UUID v7, which needs an extension or application generation on PostgreSQL 16 | Built in and simple. Index locality is checked in the ADR-0003 measurements. |
+-| DP-11 | Store only the normalised email | Keep both the as-entered and the normalised email | One source of truth with ADR-0022. The cost: the user's original letter case is not shown back, which DQ-04 accepts. |
+-| DP-12 | `rate_limit_counters` with a natural composite primary key and a stored `window_end` | A surrogate `uuid` key; computing the end at sweep time | Matches the upsert target and lets the sweep use one range condition |
+-| DP-13 | No `pg_trgm` trigram index for description search at first | Trigram GIN index from the start | Search is limited to one user's rows (at most 50,000); add an index only if the measurement misses the target |
+-| DP-14 | Transfer legs copy amount and date, kept in sync by the service | Carry amount and date into the legs' FK with `ON UPDATE CASCADE` | Simpler; recomputation and consistency tests cover drift |
+-| DP-15A | User deletion lock: user deletion locks the user row `FOR UPDATE` first (7.4) | No explicit lock; rely on the cascade alone | Matches ADR-0005 rule 24; a concurrent sign-in (`FOR SHARE`) or password change waits for the deletion, so the outcome is deterministic |
+-| DP-15B | Category deletion lock: category deletion locks the category row `FOR UPDATE` first (11.3) | No explicit lock; rely on foreign-key checks alone | Conflicts with the `FOR KEY SHARE` lock of foreign-key checks, so concurrent inserts that reference the category wait, and the outcome is deterministic |
++| ID | Decision (binding wording) | Main alternative (rejected) | Rationale | Recorded in |
++|---|---|---|---|---|
++| DP-01 | One `ledger_entries` table for all four kinds | Separate tables for transactions and transfer legs | One balance query and one activity scan; matches ADR-0004 and ADR-0015 | ADR-0030 |
++| DP-02 | Composite FKs `(account_id, user_id, currency)` and `(transfer_id, user_id, currency)`, with `currency` copied onto entries and transfers | Plain FKs with ownership and currency checked by services | The database proves same-owner, same-currency transfers (FR-TRF-03) and currency immutability (FR-ACC-07) | ADR-0030 |
++| DP-03 | Composite FK `(category_id, kind)` → `categories(id, type)`; `budgets.category_type` fixed to `'expense'` | Type checks only in services | The database proves FR-TXN-02 and the FR-BUD-01 expense rule, and protects type immutability once used | ADR-0030 |
++| DP-04 | `text` + `CHECK` instead of PostgreSQL enum types; v1.0 checks `role = 'user'` and `status = 'active'` | Native enums | Easier to change in migrations; the database also enforces NFR-MNT-06 | ADR-0032 |
++| DP-05 | Database checks only the currency **format**; the allow-list stays in configuration | A `currencies` table or a `CHECK` list | FR-CUR-03 requires adding currencies without code changes, and a DB list would need a migration | ADR-0032 |
++| DP-06 | No triggers in v1.0; non-declarative invariants are enforced by services and tests | Triggers or deferred constraint triggers for leg consistency and one-way markers | Keeps all business logic in one place (D2) and avoids hidden behaviour. The cost is reliance on tests. | ADR-0032 |
++| DP-07 | Partial unique index: one unused refresh token per family | Rely on ADR-0005 locking only | The database also proves ADR-0005 rule 12 | ADR-0031 |
++| DP-08 | `password_reset_tokens`: at most one row per user; replace on issue; on completion find the row by hash **without a lock**, then lock it `FOR UPDATE` **after the user row**, revalidate it, and delete it in the password-change transaction; delete on profile password change | A row per issued token, with `used_at` and `invalidated_at` | Simplest model meeting SEC-AUTH-06; single use because the second of two concurrent completions fails its revalidation under the user and token locks (ADR-0031) | ADR-0031 (revised) |
++| DP-09 | Writes of entries or transfers lock account rows `FOR SHARE`. Transaction create and edit lock only the **resulting** account; transfer create and edit lock both accounts, each by its own statement, in ascending `id` order; deletes take no account lock | No lock (accept a rare write to a just-archived account) | Makes FR-ACC-05 hold under concurrency | ADR-0024 (refined) |
++| DP-10 | `uuid` v4 from `gen_random_uuid()` | UUID v7, which needs an extension or application generation on PostgreSQL 16 | Built in and simple. Index locality is checked in the ADR-0003 measurements. | ADR-0032 |
++| DP-11 | Store only the normalised email | Keep both the as-entered and the normalised email | One source of truth with ADR-0023 item 1 (formerly ADR-0022). The cost: the user's original letter case is not shown back, which DQ-04 accepts. | ADR-0031 |
++| DP-12 | `rate_limit_counters` with a natural composite primary key and a stored `window_end` | A surrogate `uuid` key; computing the end at sweep time | Matches the upsert target and lets the sweep use one range condition | ADR-0031 |
++| DP-13 | No `pg_trgm` trigram index for description search at first | Trigram GIN index from the start | Search is limited to one user's rows (at most 50,000); add an index only if the measurement misses the target | ADR-0032 |
++| DP-14 | Transfer legs copy amount and date, kept in sync by the service | Carry amount and date into the legs' FK with `ON UPDATE CASCADE` | Simpler; recomputation and consistency tests cover drift | ADR-0030 |
++| DP-15A | User deletion lock: user deletion locks the user row `FOR UPDATE` first (7.4) | No explicit lock; rely on the cascade alone | Matches ADR-0005 rule 24; a concurrent sign-in (`FOR SHARE`) or password change waits for the deletion, so the outcome is deterministic | ADR-0024 |
++| DP-15B | Category deletion locks after the user row `FOR KEY SHARE`. Without a replacement: the deleted category `FOR UPDATE`, requester-scoped. With a replacement: after the same-category rejection, the deleted category `FOR UPDATE` (requester-scoped) and the replacement `FOR KEY SHARE` (requester or system), one statement each, in ascending `id` order (11.3) | No explicit lock; rely on foreign-key checks alone | Conflicts with the `FOR KEY SHARE` lock of foreign-key checks, so concurrent inserts that reference the category wait, and the outcome is deterministic | ADR-0024 (revised) |
++| DP-16 | Financial-account deletion locks the account `FOR UPDATE` (requester-scoped) after the user `FOR KEY SHARE` and before the in-use check; the `NO ACTION` keys remain a backstop (11.2) | Rely on the service in-use check and the `NO ACTION` keys alone | Makes the in-use check authoritative: no entry, transfer or move-in can reach the account while it is locked (D4 OD-7) | ADR-0024 (new) |
++
++**Historical notes: originally approved wording (2026-12-13) of the revised decisions**
++
++- **DP-08**, originally: "`password_reset_tokens`: at most one row per user; replace on issue; on completion read the row `FOR UPDATE` and delete it in the password-change transaction; delete on profile password change". Revised by D4 C-1 and MD-1 (scope v0.7, approved 2026-12-13), as recorded in ADR-0031 (governance report v0.4 R-D3-02).
++- **DP-09**, originally: "`FOR SHARE` on account rows when writing entries or transfers; transfers lock accounts in `id` order". Refined, not reversed, by D4 MD-2 (scope v0.7) and OD-4 and OD-5 (D4 v0.2 decisions, approved 2026-12-13), as recorded in ADR-0024 (R-D3-06).
++- **DP-15B**, originally: "Category deletion lock: category deletion locks the category row `FOR UPDATE` first (11.3)". Revised by D4 C-2 and C-3 (scope v0.7) and OD-6 (D4 v0.2 decision), as recorded in ADR-0024 (R-D3-04).
++- **DP-16** is new in this version. It was approved as "proposed DP-16" by OD-7, its identifier was confirmed by AM-11, and it is recorded in ADR-0024 (R-D3-08).
+ 
+ ---
+ 
+@@ -880,17 +966,17 @@
+ 
+ The owner decided all nine questions on 2026-12-13. The **Decision** column records each decision as given. The last column shows where this document applies it.
+ 
+-| ID | Question raised by D3 | Decision (approved 2026-12-13) | Applied in |
+-|---|---|---|---|
+-| DQ-01 | Account name uniqueness: case-sensitive or not? | **Case-sensitive uniqueness.** `Cash`, `cash`, and `CASH` may exist as separate account names for the same user. | 4.6, C-06, I-09 |
+-| DQ-02 | Maximum field lengths | Email: **254** characters. Full name: **100** characters. Account name: **100** characters. Category name: **100** characters. | 4.1, 4.6, 4.7, C-25 |
+-| DQ-03 | Default currency at registration | Use a **configurable country-to-currency mapping** to preselect the suggested default currency during registration. The user may override the suggestion. The selected currency must still belong to the supported currency allow-list. Changing an account's or user's default currency must **never convert existing balances**. | 4.1, 4.6 |
+-| DQ-04 | Email normalisation and storage | Accept email addresses in any capitalization, normalize them internally to **lowercase**, and **store only the normalized email**. Original capitalization does not need to be preserved. | 4.1, DP-11 |
+-| DQ-05 | Exact system categories | Income: Salary, Freelance, Other income. Expenses: Groceries, Rent, Transport, Utilities, Entertainment, Health, Other. These are shared global system categories, visible to all users. Users cannot edit or delete them. Changes must happen through controlled system updates. | 4.7 |
+-| DQ-06 | Expired password-reset token cleanup | **Lazy cleanup.** No scheduled cleanup job in v1.0. Expired tokens may be deleted or replaced when a new reset request is made. Outstanding reset tokens must also be cleaned up when the user changes their password. Expired tokens must never be usable, even if their records remain temporarily. | 4.4, DP-08 |
+-| DQ-07 | Used refresh-token and revoked-family retention | **Retain** used refresh-token records and revoked token-family records in v1.0 rather than deleting them immediately. This preserves evidence for security investigations and troubleshooting. A formal retention/cleanup policy can be introduced later based on measured storage requirements. | 10 |
+-| DQ-08 | Aggregate amount limits | Individual transactions retain their existing maximum amount of 999,999,999,999.99. Account balances and report aggregates **may exceed** that individual transaction limit. Use PostgreSQL NUMERIC and Python Decimal, never floating-point arithmetic. Define a sufficiently wide supported aggregate range and return a **controlled error** if that range is exceeded. **Confirmed (v0.5):** the exact aggregate maximum is ±999,999,999,999,999,999.99, using NUMERIC(20,2). | 1.4, 5.3, C-26 |
+-| DQ-09 | Password-reset completion rate limiting (D2 Q-03) | Use **combined account-based and IP-based** rate limiting. The account-based key must use the normalized email or an appropriately protected derived identifier; the IP-based key limits abuse across multiple accounts. Apply both protections while avoiding unnecessary blocking of legitimate users sharing the same IP. **Confirmed (v0.5):** when a valid reset token identifies an account, apply both account-based and IP-based rate limits; when the token is unknown or invalid and no account can be identified, apply only the IP-based rate limit. **Approved (v0.6), refining v0.5:** IP-based counter: scope `reset_complete_ip`, subject HMAC of the client IP address. Account-based counter: scope `reset_complete`, subject HMAC of the account's normalized email. If the submitted token hash identifies an account, apply both account-based and IP-based rate limits, even if the token is expired or otherwise unusable. If the token hash matches no account, apply only the IP-based rate limit. **Approved (v0.7):** the consistency rules (a)–(e) in §4.5. A reset-completion request refused with HTTP 429 at the rate-limit check must not increment either counter. Counter increments occur only after an attempt passes the rate-limit check and then fails reset-token completion. A successful reset completion increments neither counter. | 4.5, C-23 |
++| ID | Question raised by D3 | Decision (approved 2026-12-13) | Applied in | Recorded in |
++|---|---|---|---|---|
++| DQ-01 | Account name uniqueness: case-sensitive or not? | **Case-sensitive uniqueness.** `Cash`, `cash`, and `CASH` may exist as separate account names for the same user. | 4.6, C-06, I-09 | D3 (AM-8) |
++| DQ-02 | Maximum field lengths | Email: **254** characters. Full name: **100** characters. Account name: **100** characters. Category name: **100** characters. | 4.1, 4.6, 4.7, C-25 | D3 (AM-8) |
++| DQ-03 | Default currency at registration | Use a **configurable country-to-currency mapping** to preselect the suggested default currency during registration. The user may override the suggestion. The selected currency must still belong to the supported currency allow-list. Changing an account's or user's default currency must **never convert existing balances**. | 4.1, 4.6 | ADR-0029 |
++| DQ-04 | Email normalisation and storage | Accept email addresses in any capitalization, normalize them internally to **lowercase**, and **store only the normalized email**. Original capitalization does not need to be preserved. | 4.1, DP-11 | ADR-0031 |
++| DQ-05 | Exact system categories | Income: Salary, Freelance, Other income. Expenses: Groceries, Rent, Transport, Utilities, Entertainment, Health, Other. These are shared global system categories, visible to all users. Users cannot edit or delete them. Changes must happen through controlled system updates. | 4.7 | D3 (AM-8) |
++| DQ-06 | Expired password-reset token cleanup | **Lazy cleanup.** No scheduled cleanup job in v1.0. Expired tokens may be deleted or replaced when a new reset request is made. Outstanding reset tokens must also be cleaned up when the user changes their password. Expired tokens must never be usable, even if their records remain temporarily. | 4.4, DP-08 | ADR-0031 |
++| DQ-07 | Used refresh-token and revoked-family retention | **Retain** used refresh-token records and revoked token-family records in v1.0 rather than deleting them immediately. This preserves evidence for security investigations and troubleshooting. A formal retention/cleanup policy can be introduced later based on measured storage requirements. | 10 | ADR-0031 |
++| DQ-08 | Aggregate amount limits | Individual transactions retain their existing maximum amount of 999,999,999,999.99. Account balances and report aggregates **may exceed** that individual transaction limit. Use PostgreSQL NUMERIC and Python Decimal, never floating-point arithmetic. Define a sufficiently wide supported aggregate range and return a **controlled error** if that range is exceeded. **Confirmed (v0.5):** the exact aggregate maximum is ±999,999,999,999,999,999.99, using NUMERIC(20,2). | 1.4, 5.3, C-26 | ADR-0032 |
++| DQ-09 | Password-reset completion rate limiting (D2 Q-03) | Use **combined account-based and IP-based** rate limiting. The account-based key must use the normalized email or an appropriately protected derived identifier; the IP-based key limits abuse across multiple accounts. Apply both protections while avoiding unnecessary blocking of legitimate users sharing the same IP. **Confirmed (v0.5):** when a valid reset token identifies an account, apply both account-based and IP-based rate limits; when the token is unknown or invalid and no account can be identified, apply only the IP-based rate limit. **Approved (v0.6), refining v0.5:** IP-based counter: scope `reset_complete_ip`, subject HMAC of the client IP address. Account-based counter: scope `reset_complete`, subject HMAC of the account's normalized email. If the submitted token hash identifies an account, apply both account-based and IP-based rate limits, even if the token is expired or otherwise unusable. If the token hash matches no account, apply only the IP-based rate limit. **Approved (v0.7):** the consistency rules (a)–(e) in §4.5. A reset-completion request refused with HTTP 429 at the rate-limit check must not increment either counter. Counter increments occur only after an attempt passes the rate-limit check and then fails reset-token completion. A successful reset completion increments neither counter. | 4.5, C-23 | ADR-0023 |
+ 
+ ### 14.2 Items D3 defined to apply a decision
+ 
+@@ -903,24 +989,26 @@
+ 
+ ### 14.3 Follow-up items (no D3 decision is reopened)
+ 
+-F-07 (source of the email for the account-based key) was removed in v0.5: the DQ-09 confirmation resolves it, because the account is identified from the submitted token hash (4.5). F-09 (whether a reset completion refused with 429 writes counters) was removed in v0.7: the owner decided that such a request increments neither counter (4.5, 14.1). The remaining IDs are unchanged.
++F-07 (source of the email for the account-based key) was removed in v0.5: the DQ-09 confirmation resolves it, because the account is identified from the submitted token hash (4.5). F-09 (whether a reset completion refused with 429 writes counters) was removed in v0.7: the owner decided that such a request increments neither counter (4.5, 14.1). In v0.8, F-01, F-02, F-05 and F-06 are marked **resolved** and kept for traceability; F-10 and F-11 are new. The remaining IDs are unchanged.
+ 
+ | # | Item | Where it must be settled |
+ |---|---|---|
+-| F-01 | **DQ-03: the source of the country.** FR-AUTH-01 registers with email, password and full name only, and the API has no user interface (D1: client applications are outside v1.0). Whether the client sends a country, or the API offers the mapping so a client can preselect, and how an overriding currency is submitted at registration, is not yet defined. Adding a registration input goes beyond the current wording of FR-AUTH-01; the SRS is not changed here. | D5 (registration contract), with an owner decision on whether the SRS needs a change request |
+-| F-02 | **DQ-03: mapping edge cases.** What happens when the country is missing or unknown, or when the mapping points to a currency that is not on the allow-list (for example, refuse to start, as FR-CUR-02 does for the allow-list). | D6 (configuration validation) |
+-| F-03 | **DQ-05: system category IDs.** The names are decided. Whether the seed migration uses fixed literal UUIDs or generated ones is an implementation detail with no effect on the model. | Phase 3 (seed migration) |
+-| F-04 | **DQ-08: error contract.** The status code and error code of the controlled error. | D5, D6 |
+-| F-05 | **DQ-08 versus D2 §4.3.** D2 §4.3 says one `Money` type is used for every monetary field, including responses, and limits its absolute value to 999,999,999,999.99. Aggregates may now exceed that, so output aggregates need either a wider output type or a clarification that the limit applies to inputs and stored values only. D2 is not changed here. | D5; D2 clarification (v0.7) with the owner's go-ahead |
+-| F-06 | **DQ-09 versus ADR-0022.** ADR-0022 item 2 lists exactly three scopes and defines the subject as an HMAC of a normalised email; item 12 still records the reset-completion subject as open. The IP-based scope is not yet covered by an ADR. ADR-0021 (S2 subject) and D2 Q-03 also still describe the question as open. No ADR or D2 text is changed here; the owner has deferred ADR work. | ADR update (extension of ADR-0022) before implementation; D2 v0.7 |
+-| F-08 | **DQ-09: client address.** Which address is used behind the TLS proxy (trusted forwarded headers), how IPv6 addresses are grouped, and the limit values that avoid blocking users who share an address. | D6, D7 |
++| F-01 | **DQ-03: the source of the country.** FR-AUTH-01 registers with email, password and full name only, and the API has no user interface (D1: client applications are outside v1.0). Whether the client sends a country, or the API offers the mapping so a client can preselect, and how an overriding currency is submitted at registration, is not yet defined. Adding a registration input goes beyond the current wording of FR-AUTH-01; the SRS is not changed here. | **Resolved (v0.8):** the requirements-change register RC-02 (owner decision G-3) adds the optional `country` and `default_currency` registration inputs; ADR-0029 items 1 to 5 decide the resolution. The SRS is unchanged. |
++| F-02 | **DQ-03: mapping edge cases.** What happens when the country is missing or unknown, or when the mapping points to a currency that is not on the allow-list (for example, refuse to start, as FR-CUR-02 does for the allow-list). | **Resolved (v0.8):** missing, malformed or unmapped countries use the configured fallback currency (ADR-0029 item 2); every mapping entry and the fallback are validated at startup (ADR-0029 item 7). |
++| F-03 | **DQ-05: system category IDs.** The names are decided. Whether the seed migration uses fixed literal UUIDs or generated ones is an implementation detail with no effect on the model. | Phase 3 (seed migration); D6 §4.7 proposes fixed literal UUIDs (DR-24) |
++| F-04 | **DQ-08: error contract.** The status code and error code of the controlled error. | D5, D6. Proposed in D5 §4.1 and D6 §5: 422 `aggregate_out_of_range` (decision register DR-04) |
++| F-05 | **DQ-08 versus D2 §4.3.** D2 §4.3 says one `Money` type is used for every monetary field, including responses, and limits its absolute value to 999,999,999,999.99. Aggregates may now exceed that, so output aggregates need either a wider output type or a clarification that the limit applies to inputs and stored values only. D2 is not changed here. | **Resolved (v0.8):** D2 v0.7 §4.3 keeps `Money` for inputs and stored values and adds the output-only `AggregateMoney` type with the DQ-08 range (section 5.3). |
++| F-06 | **DQ-09 versus ADR-0022.** ADR-0022 item 2 lists exactly three scopes and defines the subject as an HMAC of a normalised email; item 12 still records the reset-completion subject as open. The IP-based scope is not yet covered by an ADR. ADR-0021 (S2 subject) and D2 Q-03 also still describe the question as open. No ADR or D2 text is changed here; the owner has deferred ADR work. | **Resolved (v0.8):** ADR-0023 supersedes ADR-0022 and records DQ-09; D2 v0.7 closes Q-03. |
++| F-08 | **DQ-09: client address.** Which address is used behind the TLS proxy (trusted forwarded headers), how IPv6 addresses are grouped, and the limit values that avoid blocking users who share an address. | D6, D7 (ADR-0023 item 13). Proposed in D6 §2.2, §3.6 and D7 §2, §7 (DR-06, DR-07) |
++| F-10 | **Budget copy (FR-BUD-06): concurrency and lock order.** Not decided. ADR-0024 leaves it to D5 together with D6; this document proposes no lock sequence. | D5 with D6; owner decision. Proposed in D5 E-39 and D6 §4.5 (DR-08) |
++| F-11 | **ADR-0033 status.** Sections 1.3, 4.1, 11.3 and 11.5 cite ADR-0033 r1 (`updated_at` in partial updates; same-value supplied fields are written; an empty PATCH writes nothing), which is **Proposed**. If it is not accepted as written, those citations must be revisited. | Owner review of ADR-0033 (decision register DR-01) |
+ 
+ ### 14.4 Consistency findings in approved documents (not changed here)
+ 
+-Verified on 2026-12-13 against the approved D2 v0.6, the same file in the project folder and on the owner's device (50,068 bytes). D2 is not modified here. A correction would be a separate D2 revision (v0.7, wording only) and needs the owner's go-ahead.
++Verified on 2026-12-13 against the approved D2 v0.6, the same file in the project folder and on the owner's device (50,068 bytes). **Both D2 findings below were resolved in D2 v0.7 (accepted 2026-12-13).** They are kept for traceability.
+ 
+-- **D2 §1, notation paragraph (line 28).** The text reads: "Proposals ADR-0015 to ADR-0019 from version 0.1 were approved by the owner and are now ADR-0015 to ADR-0019." Version 0.1 proposed **P-01 to P-06**, and D2 §9 maps them to ADR-0015 to ADR-0019. The sentence should begin "Proposals P-01 to P-06". The meaning is recoverable from §9, so nothing downstream depends on it.
+-- **D2 header.** The *Version* field reads "0.6 (… awaiting independent review)" and the *Status* field reads "Not yet approved … The document itself awaits independent review." The owner approved D2 v0.6 after independent review on 2026-12-13, so both fields are out of date.
++- **D2 §1, notation paragraph (line 28).** The text reads: "Proposals ADR-0015 to ADR-0019 from version 0.1 were approved by the owner and are now ADR-0015 to ADR-0019." Version 0.1 proposed **P-01 to P-06**, and D2 §9 maps them to ADR-0015 to ADR-0019. The sentence should begin "Proposals P-01 to P-06". The meaning is recoverable from §9, so nothing downstream depends on it. *Resolved in D2 v0.7.*
++- **D2 header.** The *Version* field reads "0.6 (… awaiting independent review)" and the *Status* field reads "Not yet approved … The document itself awaits independent review." The owner approved D2 v0.6 after independent review on 2026-12-13, so both fields are out of date. *Resolved in D2 v0.7.*
+ - The D2 revision-history rows are historical records and correct as written.
+ - **Architecture proposal §5.** The proposal's conceptual ER sketch predates ADR-0005's token-family model and shows no TokenFamily. It is kept unchanged as decision history; this document supersedes it for the data model.
+ 
+@@ -937,3 +1025,5 @@
+ | 0.5 | 2026-12-13 | Owner confirmations incorporated. DQ-08: the aggregate maximum ±999,999,999,999,999,999.99 using NUMERIC(20,2) recorded as approved (5.3, C-26, 14.1) and removed from 14.2. DQ-09: both counters apply when a valid token identifies an account; only the IP-based counter applies when the token is unknown or invalid (4.5 table and counter descriptions, C-23, 14.1, 14.2); F-07 removed from 14.3 as resolved. Header version and status updated. No other decision changed; SRS, D1, D2 and ADRs unchanged; no ADR created. |
+ | 0.6 | 2026-12-13 | Owner approvals incorporated for DQ-09. Counter scopes and subjects approved: `reset_complete_ip` with the HMAC of the client IP address, and `reset_complete` with the HMAC of the account's normalised email (4.5, 14.1; removed from 14.2). Applicability changed from "valid token" (v0.5) to "token hash matches a reset-token row, even if the token is expired or otherwise unusable": 4.5 table rewritten, with the consequences for used, replaced and expired tokens. New 4.5 rules (a) to (e) make checking and incrementing use the same applicable set (listed in 14.2 for review). New follow-up F-09: whether a request refused with 429 also writes counters. C-23 and the F-07 note updated; scope row source now "approved". Header version and status updated. No other decision changed; SRS, D1, D2 and ADRs unchanged; no ADR created. |
+ | 0.7 | 2026-12-13 | Owner approvals incorporated for DQ-09. Consistency rules (a) to (e) in 4.5 marked approved and removed from 14.2. Rule (d) now states that counters are incremented only after an attempt passes the rate-limit check and then fails reset-token completion; rule (e) states that a successful completion increments neither counter; a request refused with HTTP 429 increments neither counter. F-09 resolved and removed from 14.3, with a note recording the decision. DQ-09 row in 14.1 and C-23 updated. Header version and status updated. No other content changed; SRS, D1, D2 and ADRs unchanged; no ADR created. |
++| 0.8 | 2026-12-13 | Reconciliation with D2 v0.7 revision 2 and ADR-0023 to ADR-0033, following the owner-approved audit (`work/d3-v0.8/d3-v0.8-reconciliation-audit.md`; item IDs R-D3-01 to R-D3-13 and A-01 to A-55 in the change report). Header and decision status (1.2); binding ADR-recorded wording of DP-08, DP-09 and DP-15B in section 13, with the original wording in historical notes; new DP-16; "Recorded in" columns for DPs (13) and DQs (14.1); DQ-09 rule (a) wording aligned (4.5) with a historical note; user deletion follows the credential pattern (7.4); two-user test limited to email-keyed counters; account locks, financial-account deletion, category deletion and reset-token completion restated in their binding form (11.2 to 11.4), with a pointer to ADR-0024 for the lock order and a new 11.5 for budget edits and changed-columns updates; budget remaining added (5.2, 5.3, C-26, T-AGG-1/2); ADR-0022 citations replaced by ADR-0023; follow-ups F-01, F-02, F-05, F-06 resolved, F-10 (budget copy) and F-11 (ADR-0033 status) added; traceability rows added. No table, column, key, constraint, index or diagram changed. SRS, D1, D2, D4, the register and accepted ADRs unchanged. Awaiting owner review. |
++| 0.8 r1 | 2026-12-13 | Owner instruction of 2026-12-13 (final architecture completion, item 2): partial-update writes follow ADR-0033 r1. A same-value supplied field is written and advances `updated_at`; only an empty PATCH issues no `UPDATE` (1.3, 11.3, 11.5 budget step 4 and changed-columns rule, F-11). Escaped quotes in the 0.8 history row removed. F-03, F-04, F-08 and F-10 point to the D5 and D6 proposals and the decision register (pointers only). Schema, constraints, indexes and diagrams unchanged. The r0 text is kept in `work/d3-v0.8/03-data-architecture-v0.8-r0.md`. Awaiting owner review. |

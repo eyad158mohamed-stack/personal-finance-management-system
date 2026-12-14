@@ -1,0 +1,209 @@
+--- a/docs/architecture/02-component-architecture.md
++++ b/docs/architecture/02-component-architecture-v0.7.md
+@@ -4,10 +4,10 @@
+ |---|---|
+ | Document | Component architecture (C4 Level 3 for the API application) |
+ | Phase | 2: System Architecture, deliverable D2 |
+-| Version | 0.6 (section 7.2 wording and sign-in rate-limit transactions clarified; awaiting independent review) |
+-| Status | Not yet approved. Owner-approved proposals and review corrections are recorded as ADR-0015 to ADR-0022 (section 9). The document itself awaits independent review. |
++| Version | 0.7 revision 2 (draft: reconciliation of six owner-listed items, with three review corrections; see section 13) |
++| Status | **Proposed, awaiting owner review.** Version 0.6 was approved by the owner on 2026-12-13 after independent review and is kept unchanged in `02-component-architecture.md`. Owner-approved proposals and review corrections from versions 0.1 to 0.6 are recorded as ADR-0015 to ADR-0022 (section 9); ADR-0022 is superseded by ADR-0023. |
+ | Date | 2026-12-13 |
+-| Baseline | SRS v0.3, architecture overview (D1) v0.2, ADR-0000 to ADR-0022 |
++| Baseline | SRS v0.3, architecture overview (D1) v0.2, data architecture (D3) v0.7, ADR-0000 to ADR-0032. Version 0.7 reconciles only the items listed in section 13; the reconciliation items not yet applied are listed in section 12.1. Where this document conflicts with an accepted ADR, the ADR is binding until a later version of this document incorporates it. |
+ | Author | Eyad Mohamed Hosni (owner), drafted with Claude |
+ 
+ ---
+@@ -25,7 +25,7 @@
+ 
+ Out of scope: tables and columns (Phase 3), the endpoint catalogue (D5), runtime sequences for every flow (D4), and cross-cutting details such as log formats (D6).
+ 
+-**Notation.** Statements marked with an ADR number restate an accepted decision. Proposals ADR-0015 to ADR-0019 from version 0.1 were approved by the owner and are now ADR-0015 to ADR-0019. The corrections from the owner's review of version 0.1 are ADR-0020 to ADR-0022 (section 9). Open questions are marked **Q-nn** (section 12).
++**Notation.** Statements marked with an ADR number restate an accepted decision. Proposals P-01 to P-06 from version 0.1 were approved by the owner and are now ADR-0015 to ADR-0019. The corrections from the owner's review of version 0.1 are ADR-0020 to ADR-0022 (section 9); ADR-0022 has since been superseded by ADR-0023. Open questions are marked **Q-nn** (section 12).
+ 
+ ---
+ 
+@@ -79,9 +79,13 @@
+ - **JWT handling.** Issuing and verifying access tokens uses primitives from `core.security`. The `current_user` FastAPI dependency lives in `auth`, because it loads the User entity. It hands other features only an immutable `core.identity.UserContext` (user ID, time zone, default currency), never the ORM User (ADR-0016).
+ - **Password rules.** The password policy (PWD-01 to 07) and the bundled breached-password list (PWD-08) live in this module.
+ - **Password reset.** The flow follows ADR-0011. The request path returns 202. A background task then creates the reset token and sends the email through `core.email`.
+-- **Rate limits.** Sign-in and both reset endpoints call `core.rate_limit` (ADR-0007). Counters are keyed by an HMAC of the canonically normalised email (`core.identity.normalize_email`), the same function used for identity lookup (ADR-0022). Failed sign-in counters, failed reset-completion counters and reuse revocation survive the error response through ADR-0021.
++- **Rate limits.** Sign-in and both reset endpoints call `core.rate_limit` (ADR-0007). There are exactly four scopes (ADR-0023 item 2). Every subject is an HMAC under the same versioned keys and rotation (ADR-0023 items 2, 3 and 7), and no raw email or IP address is stored.
++  - **Email-keyed counters.** `sign_in` and `reset_request` are keyed by an HMAC of the email in the request, normalised by `core.identity.normalize_email`, the same function used for identity lookup (ADR-0023 item 1). `reset_complete` (account-based) is keyed by an HMAC of the normalised email of the account that the submitted reset token's row belongs to (ADR-0023 item 12).
++  - **IP-keyed counter.** `reset_complete_ip` is keyed by an HMAC of the client IP address. It is not linked to any user. How a trusted client address is obtained behind the proxy, how IPv6 addresses are grouped, and the textual form passed to the HMAC are decided in D6 and D7 (ADR-0023 item 13).
++  - **Reset completion** applies `reset_complete_ip` always, and `reset_complete` as well only when the hash of the submitted token matches a reset-token row, even an expired one. The same applicable set is used for the check and for the increment; a request refused with 429 and a successful completion increment nothing (ADR-0023 item 12, D3 DQ-09).
++  - Failed sign-in counters, failed reset-completion counters (the whole applicable set, ADR-0023 item 14) and reuse revocation survive the error response through ADR-0021.
+ - **Role and status.** The `role` and `status` fields exist on User, but no input schema exposes them (NFR-MNT-06, ADR-0006).
+-- **Account deletion** (FR-AUTH-08) deletes the user. Every user-owned record goes with it through ownership cascades, so `auth` does not depend on every other feature (ADR-0017). In the same transaction, the user's rate-limit counters are deleted explicitly (ADR-0022).
++- **Account deletion** (FR-AUTH-08) deletes the user. Every user-owned record goes with it through ownership cascades, so `auth` does not depend on every other feature (ADR-0017). In the same transaction, the user's email-keyed rate-limit counters (`sign_in`, `reset_request`, `reset_complete`) are deleted explicitly. `reset_complete_ip` counters are not linked to a user and expire through the bounded sweep (ADR-0023 items 9 and 10).
+ 
+ **accounts.** This module checks that a currency is allowed through `core.currency`. It asks `ledger` whether an account has entries before a permanent delete (FR-ACC-06) or a currency change (FR-ACC-07). It gives other features one service operation: "get this user's account and confirm that it accepts new entries", meaning it is owned and not archived (FR-ACC-05).
+ 
+@@ -152,7 +156,7 @@
+ | Business rules (category type, archived account, same currency, date not after user's today, budget uniqueness) | Service | NFR-MNT-01 |
+ | Transaction completion | Service, through the `core.db` helper (one commit per operation; nested service calls join; repositories only flush) | ADR-0008, ADR-0020 |
+ | Security state that must survive an error (failed sign-in and reset-completion counters, reuse revocation) | `core.db` "persist security state, then raise" operation, called only by `auth` | ADR-0021 |
+-| Money format at the API boundary | `core.money` type in every schema (section 4.3) | NFR-API-05, NFR-REL-03 |
++| Money format at the API boundary | `core.money` types in every schema: `Money`, and `AggregateMoney` for computed aggregates in responses (section 4.3) | NFR-API-05, NFR-REL-03, D3 DQ-08 |
+ | Integrity backstop | Database constraints, designed in Phase 3 | NFR-REL-02 |
+ | Error to HTTP mapping | Central exception handlers in `core.errors`, registered in `app.main` | ADR-0009 |
+ | Logging with request ID and redaction | `core.logging` and request middleware | NFR-OBS-01/02 |
+@@ -161,7 +165,9 @@
+ 
+ The SRS requires money to be sent and returned as strings, with exact decimals end to end (NFR-API-05, NFR-REL-03, FR-TXN-03). Pydantic's `Decimal` fields accept JSON numbers by default, so the contract is enforced deliberately:
+ 
+-1. **One `Money` type** in `core.money` is used for every monetary field in request bodies, query parameters (for example amount-range filters) and responses.
++1. **Two types in `core.money`** (D3 DQ-08, section 5.3):
++   - **`Money`** is used for every monetary field in request bodies and query parameters (for example amount-range filters), and for every individual stored value in responses: transaction and transfer amounts, budget amounts and opening balances.
++   - **`AggregateMoney`** is used only in responses, for computed aggregates: account balances, balance totals, income, expense and net figures, spending by category, monthly trends and budget spent (D3 section 5.3), and the computed **budget remaining**. Budget remaining is derived as the budget amount minus budget spent; because spent is an aggregate, remaining can fall outside the individual limit, so it is treated as an aggregate. The budget amount itself is a stored individual value and stays `Money`. `AggregateMoney` is never accepted as input. Items 2 and 3 apply to `Money` input only; item 4 states the rules and range of each type; items 5 to 7 apply to both types.
+ 2. **Input must be a JSON string.**
+    - A before-validator rejects any other JSON type with a 422 that names the rule: numbers, booleans, and null on required fields.
+    - Because numbers are rejected before conversion, a JSON number can never pass through a `float`.
+@@ -172,13 +178,24 @@
+ 4. **Per-field rules.**
+    - Amounts are strictly positive (FR-TXN-01, FR-TRF-01, FR-BUD-01).
+    - An opening balance may be negative (FR-ACC-01).
+-   - The absolute value is at most 999,999,999,999.99 (FR-TXN-03).
++   - The absolute value is at most 999,999,999,999.99 (FR-TXN-03, D3 C-14). This limit applies to inputs and stored values.
++   - **Aggregates** (`AggregateMoney`, including budget remaining) may exceed that limit. Their supported range is an absolute value of at most 999,999,999,999,999,999.99 (`NUMERIC(20,2)`, D3 DQ-08, C-26). The service checks each aggregate against this range after computing it and before returning it. A value outside the range produces a controlled error, never an unhandled exception or a silently rounded value. Its status code and error code are defined in D5 and D6 (D3 F-04).
+ 5. **Output.** A JSON serialiser writes the value as a string with exactly two decimals (for example `"12.50"`), always alongside its currency code.
+-6. **OpenAPI.** Money fields are documented as `type: string` with the pattern and examples (NFR-API-03).
++6. **OpenAPI.** Both types are documented as `type: string`, never as `number`, each with its own pattern and examples (NFR-API-03):
++
++   | Type | Direction | Pattern | Example | Range |
++   |---|---|---|---|---|
++   | `Money` | Input (request bodies, query parameters) | `^-?[0-9]{1,12}(\.[0-9]{1,2})?$` (item 3) | `"12.5"`, `"-300.00"` | Absolute value at most 999,999,999,999.99; per-field sign rules (item 4) |
++   | `Money` | Output (individual stored values) | `^-?[0-9]{1,12}\.[0-9]{2}$` | `"12.50"` | Same as input |
++   | `AggregateMoney` | Output only | `^-?[0-9]{1,18}\.[0-9]{2}$` | `"1234567890123456.78"` | Absolute value at most 999,999,999,999,999,999.99 (item 4) |
++
++   - `Money` keeps its existing input constraints (items 2 to 4). The pattern alone does not express the per-field sign rules, which are documented on each field.
++   - `AggregateMoney` allows up to 18 integer digits and always exactly two decimals. It appears only in response schemas, so it is never parsed from a request.
++   - Both types are JSON strings in both directions. No JSON number is accepted or produced, and no value passes through `float` (items 2 and 7).
+ 7. **Internally.**
+    - Money is stored as PostgreSQL `NUMERIC` and loaded as `Decimal`. Aggregates stay `Decimal`.
+    - Converting money to `float` is forbidden, and the review checklist covers it.
+-8. **Tests.** AC-05, plus tests that a JSON number, an exponent and three decimal places are each rejected with 422.
++8. **Tests.** AC-05, plus tests that a JSON number, an exponent and three decimal places are each rejected with 422. For aggregates, D3 T-AGG-1 (a total above the individual limit but inside the aggregate range is returned exactly) and T-AGG-2 (a total outside the aggregate range returns the controlled error).
+ 
+ ---
+ 
+@@ -294,17 +311,17 @@
+ 
+ | Component | Responsibility | ADR / requirement |
+ |---|---|---|
+-| `core.config` | One Pydantic Settings object, validated at startup. Fails fast on: invalid currencies; a missing or short JWT key, or a development default key in production; a missing or short rate-limit HMAC key; the in-memory email backend or Mailpit host in production | ADR-0005, ADR-0011, ADR-0022, NFR-MNT-03, FR-CUR-02, FR-AUTH-11 |
++| `core.config` | One Pydantic Settings object, validated at startup. Fails fast on: invalid currencies; a missing or short JWT key, or a development default key in production; a missing or short rate-limit HMAC key; the in-memory email backend or Mailpit host in production | ADR-0005, ADR-0011, ADR-0023, NFR-MNT-03, FR-CUR-02, FR-AUTH-11 |
+ | `core.db` | Engine and session factory; per-request Session dependency (`expire_on_commit=False`; closes with rollback, never commits); the transaction helper that completes router-facing use cases (section 7.1); the "persist security state, then raise" operation; the declarative base for models; separate sessions for background tasks | ADR-0002, ADR-0008, ADR-0020, ADR-0021 |
+ | `core.security` | Argon2id hashing and verification; JWT issue and verify (HS256 pinned, `kid` lookup among current and previous keys, `iss`, `aud`, `exp`, `iat`, `typ`, leeway); secure random token generation and SHA-256 hashing | ADR-0005, SEC-AUTH-01 |
+-| `core.identity` | `UserContext` (immutable: user ID, time zone, default currency); `normalize_email`, the single canonical email normalisation used for identity lookup and rate-limit keys | ADR-0016, ADR-0022 |
++| `core.identity` | `UserContext` (immutable: user ID, time zone, default currency); `normalize_email`, the single canonical email normalisation used for identity lookup and the email-keyed rate-limit scopes | ADR-0016, ADR-0023 |
+ | `core.clock` | `Clock` interface with system and fixed implementations; the single "user's today" function from a clock and an IANA time zone | ADR-0011, NFR-TST-06, FR-TXN-08 |
+ | `core.currency` | `CurrencyRegistry` built from configuration; the reusable currency type for schemas (case-insensitive input, upper-case output) | ADR-0011, FR-CUR-01 to 04 |
+-| `core.money` | The `Money` type: accepts JSON strings only, strict format, `Decimal` without float conversion, range and 2 places; serialises to a 2-decimal string (section 4.3) | FR-TXN-03, NFR-REL-03, NFR-API-05 |
++| `core.money` | The `Money` type: accepts JSON strings only, strict format, `Decimal` without float conversion, range and 2 places; serialises to a 2-decimal string; input pattern up to 12 integer digits and 1 or 2 decimals. The output-only `AggregateMoney` type for computed aggregates (including budget remaining): serialised as a string with up to 18 integer digits and exactly 2 decimals, within the wider aggregate range. Each type has its own OpenAPI pattern (section 4.3) | FR-TXN-03, NFR-REL-03, NFR-API-05, D3 DQ-08 |
+ | `core.errors` | Domain error classes and the RFC 9457 exception handlers, including conversion of FastAPI validation errors | ADR-0009 |
+ | `core.logging` | Structured JSON logging, request ID, redaction of tokens, Authorization headers and sensitive fields | NFR-OBS-01 to 03 |
+ | `core.email` | `EmailSender` interface with SMTP and in-memory implementations, selected by configuration | ADR-0011, FR-AUTH-11 |
+-| `core.rate_limit` | PostgreSQL-backed fixed-window counters keyed by HMAC subjects with key versions; read-only aggregated check across key versions; atomic upsert increment under the current key, as a separate operation; bounded sweep of expired rows on each counter write; deletion of a user's counters | ADR-0007, ADR-0022 |
++| `core.rate_limit` | PostgreSQL-backed fixed-window counters keyed by HMAC subjects with key versions, in four scopes: three email-keyed and one IP-keyed (section 3.2); read-only aggregated check across key versions; atomic upsert increment under the current key, as a separate operation; bounded sweep of expired rows on each counter write; deletion of a user's email-keyed counters | ADR-0007, ADR-0023 |
+ | `core.http` | Request-ID middleware, security headers, CORS setup, trusted proxy headers, shared pagination parameters and page schema | SEC-DATA-05/06, ADR-0012, FR-TXN-05, NFR-PERF-03 |
+ 
+ `core.rate_limit` owns its counter storage, because rate limiting is a technical concern, not a feature. This is the only persistent data in `core`.
+@@ -339,7 +356,7 @@
+ 
+ | Class | Endpoints (final list in D5) | Authentication in step 2 |
+ |---|---|---|
+-| **Public** (no access token required) | Registration; sign-in; password-reset request; password-reset completion; health endpoint; OpenAPI docs | No `current_user`, no JWT check, no `UserContext`. The endpoint's own schema and service validate the input. Abuse protection comes from rate limits where the SRS requires them (ADR-0007, ADR-0022). |
++| **Public** (no access token required) | Registration; sign-in; password-reset request; password-reset completion; health endpoint; OpenAPI docs | No `current_user`, no JWT check, no `UserContext`. The endpoint's own schema and service validate the input. Abuse protection comes from rate limits where the SRS requires them (ADR-0007, ADR-0023). |
+ | **Refresh-token endpoints** (public with respect to JWT) | Token refresh; sign-out | No `current_user`. The opaque refresh token in the JSON body is the credential and is checked by the `auth` service under the family lock (ADR-0005). |
+ | **Protected** | Every other endpoint: profile, password change, account deletion, accounts, transactions, transfers, categories, budgets, reports | `current_user` verifies the JWT (ADR-0005 rule 4), loads the user and builds the `UserContext` (ADR-0016), otherwise 401. |
+ 
+@@ -401,10 +418,10 @@
+ 
+ | Flow | Transactions | Basis |
+ |---|---|---|
+-| Sign-in | 1. Read transaction (autobegun by the rate-limit check): the check is a **read-only** aggregation and increments nothing (ADR-0022 items 6 and 8). If the limit is already reached, the request returns 429 here: no Argon2id runs and no counter is written. Otherwise the service loads the user, copies the user ID and password hash into local variables, then ends the transaction explicitly with rollback. That rollback discards no counter data, because none was written. A guard asserts that no transaction is active. <br/>2. Argon2id verification against the local hash value (a dummy hash for unknown emails), with no transaction or connection held. <br/>3a. Success: a new transaction with `FOR SHARE` on the user, a check that the stored hash still equals the verified value, then the family and token are created and committed. <br/>3b. Failure: the failed-attempt counter increment is the **only** sign-in counter write. It is persisted through ADR-0021 in its own transaction, separate from the step-1 check, then 401. | ADR-0005, ADR-0020 (rule 9), ADR-0021, ADR-0022 |
++| Sign-in | 1. Read transaction (autobegun by the rate-limit check): the check is a **read-only** aggregation and increments nothing (ADR-0023 items 6 and 8). If the limit is already reached, the request returns 429 here: no Argon2id runs and no counter is written. Otherwise the service loads the user, copies the user ID and password hash into local variables, then ends the transaction explicitly with rollback. That rollback discards no counter data, because none was written. A guard asserts that no transaction is active. <br/>2. Argon2id verification against the local hash value (a dummy hash for unknown emails), with no transaction or connection held. <br/>3a. Success: a new transaction with `FOR SHARE` on the user, a check that the stored hash still equals the verified value, then the family and token are created and committed. <br/>3b. Failure: the failed-attempt counter increment is the **only** sign-in counter write. It is persisted through ADR-0021 in its own transaction, separate from the step-1 check, then 401. | ADR-0005, ADR-0020 (rule 9), ADR-0021, ADR-0023 |
+ | Refresh | One transaction under the family row lock (ADR-0005 rules 15–22). On genuine reuse: <br/>- save the family ID; <br/>- roll back; <br/>- reacquire `FOR UPDATE` on the family in a new transaction; <br/>- re-read its state (gone or already revoked: no change; active: revoke); <br/>- commit that change alone, then return 401. | ADR-0005, ADR-0021 (item 4) |
+ | Password change or reset | One transaction: `FOR UPDATE` on the user, hash update, revocation of all families, commit. | ADR-0005 rule 24 |
+-| Reset completion failure | Failed-attempt counter persisted through ADR-0021. Its subject is unresolved: Q-03, decision required before D5. | ADR-0021 |
++| Reset completion failure | The failed-attempt increments of the whole applicable counter set are persisted through ADR-0021 S2: `reset_complete_ip` always, plus `reset_complete` when the submitted token hash matches a reset-token row. The set is fixed by one token-hash lookup and reused for the increment. A request refused with 429 and a successful completion write no counter. Former Q-03, decided by D3 DQ-09 (section 12). | ADR-0021, ADR-0023 items 12 and 14 |
+ 
+ ### 7.5 Background work
+ 
+@@ -429,7 +446,7 @@
+ │   │   ├── identity.py             # UserContext, normalize_email
+ │   │   ├── clock.py                # Clock interface, system and fixed clocks, user_today()
+ │   │   ├── currency.py             # CurrencyRegistry, currency type for schemas
+-│   │   ├── money.py                # Money type: string-only input, Decimal, 2-decimal string output
++│   │   ├── money.py                # Money and AggregateMoney types: string-only input, Decimal, 2-decimal string output
+ │   │   ├── errors.py               # domain errors, RFC 9457 handlers
+ │   │   ├── logging.py              # JSON logging, request ID, redaction
+ │   │   ├── email.py                # EmailSender interface, SMTP and in-memory senders
+@@ -527,6 +544,8 @@
+ | Review issue 4 (gap A) | ADR-0021 | Narrow allowlist of security state that survives a failed request, with discard-then-persist mechanism |
+ | Review issue 5 (gap B) | ADR-0022 | HMAC rate-limit keys, canonical email normalisation, rotation continuity, retention, deletion |
+ 
++ADR-0022 has since been superseded by ADR-0023, which restates its valid items and adds the IP-keyed reset-completion scope (D3 DQ-09). The table above records the origin of each ADR and is not changed.
++
+ The money contract (section 4.3) restates SRS requirements, so it needs no ADR. It is binding on D5 and D6.
+ 
+ ## 10. Support for testing, maintainability and future expansion
+@@ -545,7 +564,7 @@
+ - **Real-commit test group.** Some tests need real commits on separate connections. D8 defines how they are kept separate from the rollback-isolated tests. This group covers:
+   - concurrency tests (ADR-0005);
+   - security state persisting across a 401 (ADR-0021);
+-  - the two-user deletion test, including rate-limit counters (ADR-0017, ADR-0022);
++  - the two-user deletion test, including email-keyed rate-limit counters (ADR-0017, ADR-0023);
+   - PostgreSQL `NO ACTION` versus `RESTRICT` behaviour (ADR-0017).
+ - **Schema guard test.** Fails if a table with an owner column lacks a cascading ownership foreign key (ADR-0017).
+ - **Money contract tests.** JSON numbers, exponents and three decimals are rejected; outputs are 2-decimal strings (section 4.3).
+@@ -564,7 +583,7 @@
+ |---|---|
+ | Administrator role (F8) | Role checks in `current_user` (ADR-0006); a new `admin` module above `auth` with its own router. User data stays out of reach (SRS 3.3). |
+ | Recurring transactions (F9, Could) | A new module above `transactions` that calls the `transactions` service. A scheduler would be a new decision. |
+-| CSV export (FR-EXADR-0015, Could) | A read operation in `reports` or `transactions`, reusing existing filters. |
++| CSV export (F10, FR-EXP-01, Could) | A read operation in `reports` or `transactions`, reusing existing filters. |
+ | Sub-categories (FR-CAT-06, Could) | Inside `categories`; callers are unaffected. |
+ | Durable email outbox (ADR-0011 future option) | Replaces the background task behind the same `auth` operation and `core.email`. |
+ | Async stack (ADR-0002 exit path) | Confined to `core.db`, repositories and route signatures. |
+@@ -579,8 +598,8 @@
+ 3. **System categories are seeded data.** The default categories (FR-CAT-01) are inserted by a migration, not created at runtime.
+ 4. **"Activity list" placement.** FR-TRF-06 allows transfers to appear in an account's activity list, marked as transfers. If D5 includes such an endpoint, it belongs to `accounts` and reads through `ledger`.
+ 5. **Budget copy (FR-BUD-06, Should)** is a `budgets` service operation with no new dependencies.
+-6. **Normalisation rule.** `normalize_email` trims surrounding whitespace and lower-cases with Unicode awareness, with no provider-specific rewrites (ADR-0022). The exact function and its test cases are fixed in D6.
+-7. **Bounded rate-limit overshoot.** Concurrent attempts for the same email can exceed a limit by at most the number in flight at that moment (ADR-0022, item 8). This is accepted because the SRS states the limits as examples.
++6. **Normalisation rule.** `normalize_email` trims surrounding whitespace and lower-cases with Unicode awareness, with no provider-specific rewrites (ADR-0023 item 1). The exact function and its test cases are fixed in D6.
++7. **Bounded rate-limit overshoot.** Concurrent attempts for the same subject can exceed a limit by at most the number in flight at that moment (ADR-0023, item 8). This is accepted because the SRS states the limits as examples.
+ 8. **Dashboard snapshot.** Multi-statement reads such as the dashboard run under `READ COMMITTED`, so sections could reflect slightly different moments during concurrent writes by the same user. A read-only `REPEATABLE READ` transaction was considered and not adopted for v1.0.
+ 9. **Sign-out credential.** Sign-out is listed as a refresh-token endpoint, because ADR-0005 accepts refresh tokens only at the refresh and sign-out endpoints. **D5 must explicitly decide** whether sign-out requires only the refresh token, or both the refresh token and a valid access token. If D5 decides on both, sign-out moves to a combined class in section 7.2, and D2 is updated accordingly.
+ 
+@@ -590,7 +609,22 @@
+ |---|---|---|
+ | Q-01 | Should module dependency rules be enforced automatically (for example with import-linter in CI)? This would be a new tool under ADR-0014. | Not in v1.0; review checklist only. Revisit if violations appear. |
+ | Q-02 | Should transfers expose the two legs in API responses, or only the transfer with source and destination? | Decide in D5 (API design). It does not affect components. |
+-| Q-03 | **UNRESOLVED. Owner decision required before D5.** What identifies the requester for the reset-completion rate limit (ADR-0021 S2, ADR-0022 item 12)? The request carries a reset token, not an email. Candidate options, not yet evaluated: an HMAC of the client address from trusted proxy headers, or adding the email to the request in D5. | No default. D2 takes no position. Whatever is chosen will use the ADR-0022 HMAC mechanism. |
++| Q-03 | **Closed.** What identifies the requester for the reset-completion rate limit (ADR-0021 S2, ADR-0022 item 12)? | **Decided by D3 DQ-09** (account-based and IP-based counters) and recorded in ADR-0023 items 2, 12, 13 and 14: scope `reset_complete` with an HMAC of the normalised email of the account identified by the submitted token's row, and scope `reset_complete_ip` with an HMAC of the client IP address (section 3.2). The trusted client address and its textual form remain D6/D7 details (ADR-0023 item 13). |
++
++### 12.1 Reconciliation items not applied in version 0.7
++
++Version 0.7 applies only the six items listed in section 13. The following items of the approved D4 follow-up governance report v0.4 are not applied yet, and this document's text on these points is not yet aligned with the accepted ADRs. Until a later version applies them, the accepted ADRs are binding:
++
++- R-D2-04: `core.config` startup checks for the country-to-currency mapping, the fallback currency and the breached-password blocklist; no database connection at startup (ADR-0029).
++- R-D2-05: the public currency-suggestion endpoint, without a Session (ADR-0029).
++- R-D2-06: health endpoint liveness and readiness (D4 OD-9).
++- R-D2-07: section 7.3 example without the D4 locks (ADR-0024).
++- R-D2-08: section 7.4 password change, reset completion and user deletion outside one transaction (ADR-0025).
++- R-D2-09: section 7.1 requests with more than one transaction; no automatic retry (ADR-0024, ADR-0025).
++- R-D2-10: section 11 assumption 2 and the user `FOR KEY SHARE` lock (ADR-0024).
++- R-D2-14: section 7.2 write-specific `current_user` for write routes (ADR-0024).
++
++Q-02 and assumption 9 stay open for D5 (R-D2-13).
+ 
+ ## 13. Revision history
+ 
+@@ -602,3 +636,4 @@
+ | 0.4 | 2026-12-13 | Section 7.2 distinguishes public endpoints, refresh-token endpoints and protected endpoints; step 2 of the lifecycle and the 7.1 "when does the transaction begin" answer apply `current_user` only to protected endpoints. No transaction or authentication rule changed. Still awaiting independent review. |
+ | 0.5 | 2026-12-13 | Sections 7.1 and 7.2: the Session and transaction lifecycle applies to database-backed endpoints. OpenAPI documentation and the health endpoint follow only the steps they need, with no service call, transaction helper or data change. Assumption 9: D5 must explicitly decide the sign-out credential and update D2 if the classification changes. No authentication or transaction rule changed. Still awaiting independent review. |
+ | 0.6 | 2026-12-13 | Section 7.2: the opening sentence now limits the common numbered lifecycle to database-backed endpoints, subject to their read/write and authentication flows. Section 7.4 sign-in row: the initial rate-limit check is a read-only aggregation and increments nothing; a blocked request returns 429 before Argon2id and writes nothing; the failed-attempt increment is the only sign-in counter write, persisted separately through ADR-0021. Section 6 `core.rate_limit` row now says the check is read-only and the sweep runs on counter writes. This restates ADR-0020 rule 9 and ADR-0022 items 6 and 8; no new decision. Still awaiting independent review. |
++| 0.7 | 2026-12-13 | Draft. Version 0.6 was approved on 2026-12-13 and is kept unchanged. Six reconciliation items: (1) section 1 notation names proposals P-01 to P-06; (2) header version, status and baseline; (3) section 10.3 CSV export reference corrected to F10, FR-EXP-01; (4) section 4.3 money contract: `Money` keeps the FR-TXN-03 limit for inputs and stored values, and a new output-only `AggregateMoney` type carries the D3 DQ-08 aggregate range with a controlled error (also sections 4.2, 6 and 8); (5) Q-03 closed by D3 DQ-09 and ADR-0023, and section 7.4 reset-completion row updated; (6) section 3.2 documents the four rate-limit scopes of ADR-0023, email-keyed and IP-keyed, and account deletion removes only the email-keyed counters. References to ADR-0022 that describe current behaviour now cite ADR-0023 (sections 3.2, 6, 7.2, 7.4, 10.1, 11); sections 8 and 9 keep their historical references, with a note in section 9. New section 12.1 lists the reconciliation items not yet applied. No other decision changed. **Revision 2** (independent review corrections): section 4.3 item 1 adds computed budget remaining (budget amount minus budget spent) to `AggregateMoney`, with the same range check and controlled error, while budget amounts stay `Money`; section 4.3 item 6 and the section 6 `core.money` row give `Money` and `AggregateMoney` separate OpenAPI patterns. Awaiting owner review. |

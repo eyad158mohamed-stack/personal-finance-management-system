@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by ADR-0023 |
 | Date | 2026-12-13 (rotation spacing clarified after independent review, 2026-12-13) |
 | Source AD | D2 owner review, gap B |
 
