@@ -1,0 +1,8 @@
+# Allow-list: the image gets only what it runs (D7 §2). Everything else, including .git,
+# .env, tests, docs and caches, stays out.
+*
+!app/
+!pyproject.toml
+!uv.lock
+!.python-version
+**/__pycache__

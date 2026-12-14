@@ -1,0 +1,11 @@
+# Keep code and config LF on every platform; documents are left as they are.
+*.py text eol=lf
+*.toml text eol=lf
+*.lock text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+.python-version text eol=lf
+.env.example text eol=lf
+.gitattributes text eol=lf
