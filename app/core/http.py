@@ -327,3 +327,12 @@ def reject_null(value: Any) -> Any:
     if value is None:
         raise ValueError("This field cannot be null.")
     return value
+
+
+def check_date_range[M: BaseModel](query: M) -> M:
+    """D5 §5 "Date ranges": `date_from` and `date_to` are inclusive; `date_from > date_to`
+    is a 422. Use as a `model_validator(mode="after")` on a query model with both fields."""
+    start, end = getattr(query, "date_from", None), getattr(query, "date_to", None)
+    if start is not None and end is not None and start > end:
+        raise ValueError("date_from cannot be later than date_to.")
+    return query

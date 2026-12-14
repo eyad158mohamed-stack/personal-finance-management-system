@@ -5,10 +5,17 @@ import datetime as dt
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.core.clock import UtcTimestamp
-from app.core.http import PageParams, reject_null
+from app.core.http import PageParams, check_date_range, reject_null
 from app.core.money import Money, PositiveMoney
 
 TransactionType = Literal["income", "expense"]  # FR-TXN-01
@@ -58,6 +65,8 @@ class TransactionQuery(PageParams):
     amount_max: Money | None = None
     q: str | None = Field(default=None, min_length=1, max_length=255)
     sort: Literal["-date", "date", "-amount", "amount"] = "-date"
+
+    _range = model_validator(mode="after")(check_date_range)
 
 
 class TransactionOut(BaseModel):
