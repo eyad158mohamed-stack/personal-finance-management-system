@@ -16,6 +16,8 @@ from fastapi import Request
 from pydantic import Field, SecretStr, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from app.core import currency
+
 ENV_PREFIX = "PFMS_"
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -160,6 +162,14 @@ class Settings(BaseSettings):
     cors_origins: CommaList = Field(default_factory=list)  # DR-30: empty until a client exists
     max_body_bytes: int = Field(default=65536, ge=4096)  # DR-40
     trusted_proxies: CommaList = Field(default_factory=lambda: ["127.0.0.1"])
+    # FR-CUR-01, 02; ADR-0029 items 6, 7; DR-20, DR-23. Validated by app.core.currency.
+    currencies: CommaList = Field(
+        default_factory=lambda: ["EGP", "USD", "EUR", "GBP", "SAR", "AED"]
+    )
+    country_currency_map: dict[str, str] = Field(
+        default_factory=lambda: {"EG": "EGP", "US": "USD", "GB": "GBP", "SA": "SAR", "AE": "AED"}
+    )
+    fallback_currency: str = "EGP"
 
     def __init__(self, **values: Any) -> None:
         """Validate, replacing Pydantic's error (which prints input values) with SettingsError.
@@ -203,7 +213,7 @@ class Settings(BaseSettings):
     def _upper_log_level(cls, value: Any) -> Any:
         return value.strip().upper() if isinstance(value, str) else value
 
-    @field_validator("cors_origins", "trusted_proxies", mode="before")
+    @field_validator("cors_origins", "trusted_proxies", "currencies", mode="before")
     @classmethod
     def _split_comma_list(cls, value: Any) -> Any:
         if not isinstance(value, str):
@@ -247,6 +257,25 @@ class Settings(BaseSettings):
             except ValueError:
                 raise ValueError("each entry must be an IP address or network") from None
         return proxies
+
+    @field_validator("currencies")
+    @classmethod
+    def _check_currencies(cls, codes: list[str]) -> list[str]:
+        return currency.check_allow_list(codes)
+
+    @field_validator("country_currency_map")
+    @classmethod
+    def _check_country_map(cls, mapping: dict[str, str], info: ValidationInfo) -> dict[str, str]:
+        allowed = info.data.get("currencies")
+        if allowed is None:  # the allow-list itself failed; that error is already reported
+            return mapping
+        return currency.check_country_map(mapping, allowed)
+
+    @field_validator("fallback_currency")
+    @classmethod
+    def _check_fallback(cls, code: str, info: ValidationInfo) -> str:
+        allowed = info.data.get("currencies")
+        return code if allowed is None else currency.check_fallback(code, allowed)
 
 
 def load_settings() -> Settings:
