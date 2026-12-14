@@ -189,6 +189,33 @@ class Settings(BaseSettings):
     argon2_memory_kib: int = Field(default=ARGON2_MINIMUM["argon2_memory_kib"], ge=8)
     argon2_time_cost: int = Field(default=ARGON2_MINIMUM["argon2_time_cost"], ge=1)
     argon2_parallelism: int = Field(default=ARGON2_MINIMUM["argon2_parallelism"], ge=1)
+    # Rate limiting (ADR-0007, ADR-0023 items 3 to 9; D6 §2.2; DR-07).
+    rl_key_current_version: int = Field(default=1, gt=0, le=32767)
+    rl_key_current: SecretStr
+    rl_key_previous_version: int | None = Field(default=None, gt=0, le=32767)
+    rl_key_previous: SecretStr | None = None
+    rl_sign_in_limit: int = Field(default=5, gt=0)
+    rl_sign_in_window_seconds: int = Field(default=900, gt=0)
+    rl_reset_request_limit: int = Field(default=3, gt=0)
+    rl_reset_request_window_seconds: int = Field(default=3600, gt=0)
+    rl_reset_complete_limit: int = Field(default=5, gt=0)
+    rl_reset_complete_window_seconds: int = Field(default=900, gt=0)
+    rl_reset_complete_ip_limit: int = Field(default=20, gt=0)
+    rl_reset_complete_ip_window_seconds: int = Field(default=900, gt=0)
+    rl_grace_seconds: int = Field(default=60, gt=0)
+    rl_sweep_batch: int = Field(default=100, gt=0)
+    # Email (ADR-0011, FR-AUTH-11; D6 §2.2, §9) and the reset link (DR-32).
+    email_backend: Literal["smtp", "memory"] = "memory"
+    dev_mailcatcher_hosts: CommaList = Field(
+        default_factory=lambda: ["mailpit", "localhost", "127.0.0.1"]
+    )
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, gt=0, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = True
+    email_from: str = "no-reply@localhost"
+    password_reset_url: str | None = None
 
     def __init__(self, **values: Any) -> None:
         """Validate, replacing Pydantic's error (which prints input values) with SettingsError.
@@ -232,7 +259,9 @@ class Settings(BaseSettings):
     def _upper_log_level(cls, value: Any) -> Any:
         return value.strip().upper() if isinstance(value, str) else value
 
-    @field_validator("cors_origins", "trusted_proxies", "currencies", mode="before")
+    @field_validator(
+        "cors_origins", "trusted_proxies", "currencies", "dev_mailcatcher_hosts", mode="before"
+    )
     @classmethod
     def _split_comma_list(cls, value: Any) -> Any:
         if not isinstance(value, str):
@@ -315,6 +344,68 @@ class Settings(BaseSettings):
             raise ValueError(f"must be at least {minimum} in production")
         return value
 
+    @field_validator("rl_key_current")
+    @classmethod
+    def _check_rl_key(cls, key: SecretStr, info: ValidationInfo) -> SecretStr:
+        """ADR-0023 item 3: at least 32 bytes and separate from every JWT key."""
+        _check_key_length(key)
+        if info.data.get("environment") == "production" and key.get_secret_value() in (
+            DEVELOPMENT_RL_KEYS
+        ):
+            raise ValueError("a development key is not allowed in production")
+        jwt_keys = [
+            info.data.get("jwt_current_key"),
+            *info.data.get("jwt_previous_keys", {}).values(),
+        ]
+        if any(k is not None and k.get_secret_value() == key.get_secret_value() for k in jwt_keys):
+            raise ValueError("must differ from every JWT key")
+        return key
+
+    @field_validator("rl_key_previous")
+    @classmethod
+    def _check_rl_previous(cls, key: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
+        """ADR-0023 item 7: at most one previous key; version and key both or neither."""
+        version = info.data.get("rl_key_previous_version")
+        if (key is None) != (version is None):
+            raise ValueError(
+                "set both PFMS_RL_KEY_PREVIOUS and PFMS_RL_KEY_PREVIOUS_VERSION, or neither"
+            )
+        if key is not None:
+            _check_key_length(key)
+            if version == info.data.get("rl_key_current_version"):
+                raise ValueError("the previous key version must differ from the current one")
+        return key
+
+    @field_validator("email_backend")
+    @classmethod
+    def _check_email_backend(cls, backend: str, info: ValidationInfo) -> str:
+        if backend == "memory" and info.data.get("environment") == "production":
+            raise ValueError("the in-memory email backend is not allowed in production")
+        return backend
+
+    @field_validator("smtp_host")
+    @classmethod
+    def _check_smtp_host(cls, host: str | None, info: ValidationInfo) -> str | None:
+        if info.data.get("email_backend") == "smtp" and not host:
+            raise ValueError("required when PFMS_EMAIL_BACKEND is smtp")
+        catchers = {h.lower() for h in info.data.get("dev_mailcatcher_hosts", [])}
+        if host and info.data.get("environment") == "production" and host.lower() in catchers:
+            raise ValueError("a development mail catcher is not allowed in production")
+        return host
+
+    @field_validator("password_reset_url")
+    @classmethod
+    def _check_reset_url(cls, url: str | None, info: ValidationInfo) -> str | None:
+        """DR-32: an absolute URL; https in production. The token goes in its fragment."""
+        if url is None:
+            return None
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc or parts.fragment:
+            raise ValueError("must be an absolute http(s) URL without a fragment")
+        if info.data.get("environment") == "production" and parts.scheme != "https":
+            raise ValueError("must use https in production")
+        return url
+
     @field_validator("jwt_previous_keys")
     @classmethod
     def _check_previous_keys(
@@ -332,6 +423,14 @@ DEVELOPMENT_JWT_KEYS = frozenset(
     {
         "pfms-development-jwt-key-not-for-production-use",
         "change-me-to-a-random-value-of-at-least-32-bytes",
+    }
+)
+
+
+DEVELOPMENT_RL_KEYS = frozenset(
+    {
+        "pfms-development-rate-limit-key-not-for-production",
+        "change-me-to-another-random-value-of-32-bytes-or-more",
     }
 )
 

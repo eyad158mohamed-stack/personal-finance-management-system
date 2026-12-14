@@ -12,9 +12,16 @@ from typing import Any
 import pytest
 
 from app.core.config import Settings, SettingsError, load_settings
-from tests.support import TEST_JWT_KEY, TEST_JWT_KID
+from tests.support import TEST_JWT_KEY, TEST_JWT_KID, TEST_RL_KEY
 
-JWT = {"jwt_current_kid": TEST_JWT_KID, "jwt_current_key": TEST_JWT_KEY}
+JWT = {
+    "jwt_current_kid": TEST_JWT_KID,
+    "jwt_current_key": TEST_JWT_KEY,
+    "rl_key_current": TEST_RL_KEY,
+    # Valid in production too, so a production test fails only on what it sets.
+    "email_backend": "smtp",
+    "smtp_host": "smtp.example.com",
+}
 
 pytestmark = pytest.mark.unit
 
@@ -87,6 +94,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     monkeypatch.setenv("PFMS_DATABASE_URL", FAKE_DB_URL)
     monkeypatch.setenv("PFMS_JWT_CURRENT_KID", TEST_JWT_KID)
     monkeypatch.setenv("PFMS_JWT_CURRENT_KEY", TEST_JWT_KEY)
+    monkeypatch.setenv("PFMS_RL_KEY_CURRENT", TEST_RL_KEY)
     return monkeypatch
 
 
@@ -494,3 +502,81 @@ def test_argon2_defaults_are_the_owasp_minimum(monkeypatch: pytest.MonkeyPatch) 
         2,
         1,
     )
+
+
+# Rate limiting and email (ADR-0023 items 3 and 7, ADR-0011, DR-07, DR-32; D6 §2.2)
+
+
+def test_rate_limit_and_email_defaults() -> None:
+    settings = load_settings()
+
+    assert (settings.rl_sign_in_limit, settings.rl_sign_in_window_seconds) == (5, 900)
+    assert (settings.rl_reset_request_limit, settings.rl_reset_request_window_seconds) == (3, 3600)
+    assert (settings.rl_reset_complete_limit, settings.rl_reset_complete_window_seconds) == (5, 900)
+    assert (settings.rl_reset_complete_ip_limit, settings.rl_reset_complete_ip_window_seconds) == (
+        20,
+        900,
+    )
+    assert (settings.rl_grace_seconds, settings.rl_sweep_batch) == (60, 100)
+    assert settings.email_backend == "memory"
+    assert settings.dev_mailcatcher_hosts == ["mailpit", "localhost", "127.0.0.1"]
+    assert settings.password_reset_url is None
+
+
+@pytest.mark.parametrize(
+    ("env", "variable"),
+    [
+        ({"PFMS_RL_KEY_CURRENT": "short"}, "PFMS_RL_KEY_CURRENT"),
+        ({"PFMS_RL_KEY_CURRENT": TEST_JWT_KEY}, "PFMS_RL_KEY_CURRENT"),
+        ({"PFMS_RL_KEY_PREVIOUS": "p" * 32}, "PFMS_RL_KEY_PREVIOUS"),
+        (
+            {"PFMS_RL_KEY_PREVIOUS": "p" * 32, "PFMS_RL_KEY_PREVIOUS_VERSION": "1"},
+            "PFMS_RL_KEY_PREVIOUS",
+        ),
+        ({"PFMS_RL_SIGN_IN_LIMIT": "0"}, "PFMS_RL_SIGN_IN_LIMIT"),
+        ({"PFMS_EMAIL_BACKEND": "smtp"}, "PFMS_SMTP_HOST"),
+        ({"PFMS_PASSWORD_RESET_URL": "app.example.com/reset"}, "PFMS_PASSWORD_RESET_URL"),
+        ({"PFMS_PASSWORD_RESET_URL": "https://a.example/r#x"}, "PFMS_PASSWORD_RESET_URL"),
+    ],
+)
+def test_rate_limit_and_email_refusals(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], variable: str
+) -> None:
+    assert variable in load_error(monkeypatch, **env)
+
+
+@pytest.mark.parametrize(
+    ("env", "variable"),
+    [
+        ({"PFMS_EMAIL_BACKEND": "memory"}, "PFMS_EMAIL_BACKEND"),
+        ({"PFMS_SMTP_HOST": "Mailpit"}, "PFMS_SMTP_HOST"),
+        ({"PFMS_PASSWORD_RESET_URL": "http://app.example.com/r"}, "PFMS_PASSWORD_RESET_URL"),
+        (
+            {"PFMS_RL_KEY_CURRENT": "pfms-development-rate-limit-key-not-for-production"},
+            "PFMS_RL_KEY_CURRENT",
+        ),
+    ],
+)
+def test_production_refusals_for_rate_limit_and_email(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], variable: str
+) -> None:
+    production = {
+        "PFMS_ENVIRONMENT": "production",
+        "PFMS_EMAIL_BACKEND": "smtp",
+        "PFMS_SMTP_HOST": "smtp.example.com",
+    }
+    message = load_error(monkeypatch, **{**production, **env})
+
+    assert variable in message
+    assert "PFMS_EMAIL_BACKEND" not in message or variable == "PFMS_EMAIL_BACKEND"
+
+
+def test_rotation_with_a_previous_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PFMS_RL_KEY_CURRENT_VERSION", "2")
+    monkeypatch.setenv("PFMS_RL_KEY_PREVIOUS_VERSION", "1")
+    monkeypatch.setenv("PFMS_RL_KEY_PREVIOUS", "an-old-rate-limit-key-of-32-bytes-or-more")
+
+    settings = load_settings()
+
+    assert settings.rl_key_previous is not None
+    assert "an-old-rate-limit-key" not in repr(settings)

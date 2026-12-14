@@ -154,3 +154,25 @@ def test_opaque_tokens_store_the_hash_of_the_raw_bytes() -> None:
     assert stored == hashlib.sha256(raw).digest() == opaque_token_hash(token)
     assert opaque_token_hash("not base64 !") == hashlib.sha256(b"not base64 !").digest()
     assert opaque_token_hash(token[:-1] + "!") != stored
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("203.0.113.7", "203.0.113.7"),
+        ("::ffff:203.0.113.7", "203.0.113.7"),
+        ("2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64"),
+        ("testclient", "unknown"),
+        (None, "unknown"),
+    ],
+)
+def test_client_address_dr_06(host: str | None, expected: str) -> None:
+    from types import SimpleNamespace
+    from typing import cast
+
+    from fastapi import Request
+
+    from app.core.rate_limit import client_address
+
+    client = None if host is None else SimpleNamespace(host=host)
+    assert client_address(cast(Request, SimpleNamespace(client=client))) == expected
