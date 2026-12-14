@@ -1,26 +1,47 @@
-"""Application factory: `uvicorn app.main:create_app --factory` (D7 §2)."""
+"""Application factory: `uvicorn app.main:create_app --factory` (D7 §2).
+
+Startup (D6 §2.3): load and validate settings (a failure stops the process), configure JSON
+logging, build the middleware stack and error handlers, and create both engines without
+connecting (T-CFG-2). Shutdown disposes both engines.
+"""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 from app.core import health
-from app.core.config import Settings
+from app.core.config import Settings, load_settings
+from app.core.db import create_db_engine
+from app.core.errors import install_error_handlers
+from app.core.http import build_middleware, reject_unknown_query_parameters, require_json_body
+from app.core.logging import configure_logging
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    yield
-    app.state.health_engine.dispose()
+    try:
+        yield
+    finally:
+        try:
+            app.state.engine.dispose()
+        finally:
+            app.state.health_engine.dispose()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = settings or Settings()
+    settings = settings or load_settings()
+    configure_logging(settings.log_level)
     app = FastAPI(
-        title="Personal Finance Management System API", version="0.1.0", lifespan=lifespan
+        title="Personal Finance Management System API",
+        version="0.1.0",
+        lifespan=lifespan,
+        middleware=build_middleware(settings),
+        dependencies=[Depends(require_json_body), Depends(reject_unknown_query_parameters)],
     )
+    install_error_handlers(app)
     app.state.settings = settings
+    app.state.engine = create_db_engine(settings)
     app.state.health_engine = health.create_health_engine(settings)
     app.include_router(health.router)
     return app
