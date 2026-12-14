@@ -84,7 +84,7 @@ def parse_month(value: object) -> date:
 Month = Annotated[
     date,
     PlainValidator(parse_month),
-    PlainSerializer(lambda value: value.strftime("%Y-%m"), return_type=str),
+    PlainSerializer(lambda value: value.strftime("%Y-%m"), return_type=str, when_used="json"),
     WithJsonSchema(
         {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$", "examples": ["2026-03"]}
     ),
