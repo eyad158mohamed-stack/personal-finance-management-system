@@ -5,6 +5,7 @@ logging, build the middleware stack and error handlers, and create both engines 
 connecting (T-CFG-2). Shutdown disposes both engines.
 """
 
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -50,9 +51,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
     app.state.settings = settings
     app.state.key_ring = KeyRing.from_settings(settings)  # D6 §2.3 step 4
+    hasher = make_password_hasher(settings)
     app.state.credentials = Credentials(  # D6 §3.2; ADR-0029 item 7: a bad file stops startup
-        hasher=make_password_hasher(settings),
+        hasher=hasher,
         blocklist=password_policy.load_blocklist(settings.blocklist_path),
+        dummy_hash=hasher.hash(secrets.token_urlsafe(32)),
     )
     app.state.clock = SystemClock()  # tests replace it with a FixedClock (NFR-TST-06)
     app.state.engine = create_db_engine(settings)

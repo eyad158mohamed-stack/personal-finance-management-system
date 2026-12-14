@@ -32,6 +32,7 @@ class Credentials:
 
     hasher: PasswordHasher
     blocklist: frozenset[str]
+    dummy_hash: str  # verified for unknown emails, so both paths cost the same (D6 §3.2)
 
 
 def _profile(user: User) -> UserProfile:

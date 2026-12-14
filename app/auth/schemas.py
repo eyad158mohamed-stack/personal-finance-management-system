@@ -1,7 +1,7 @@
 """Registration and profile bodies (D5 §6.1)."""
 
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from email_validator import EmailNotValidError, validate_email
 from pydantic import (
@@ -82,3 +82,37 @@ class UserProfile(BaseModel):
     time_zone: str
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
+
+
+class SignInRequest(BaseModel):
+    """D5 E-03. The email is only normalised here: a malformed one simply fails sign-in with
+    the same 401 as any other failure (SEC-AUTH-05)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: Annotated[str, StringConstraints(min_length=1, max_length=320)]
+    password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+
+
+class RefreshTokenRequest(BaseModel):
+    """D5 E-04, E-05: the refresh token is the credential (DR-02)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    refresh_token: Annotated[str, StringConstraints(min_length=1, max_length=256)]
+
+
+class PasswordChangeRequest(BaseModel):
+    """D5 E-10. `new_password` is shape only; the policy runs in the service (N-6)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: Password
+    new_password: Password
+
+
+class TokenPair(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"  # noqa: S105 (the OAuth 2 scheme name, not a secret)
+    expires_in: int
+    refresh_token: str
