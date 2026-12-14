@@ -74,7 +74,10 @@ _MONTH = re.compile(r"^([0-9]{4})-(0[1-9]|1[0-2])$")
 
 
 def parse_month(value: object) -> date:
-    """D5 G-6: a budget month is `YYYY-MM`, held as its first day (D3 C-11)."""
+    """D5 G-6: a budget month is `YYYY-MM`, held as its first day (D3 C-11). A first-day
+    `date` (from the database, never from JSON) passes through."""
+    if isinstance(value, date) and not isinstance(value, datetime) and value.day == 1:
+        return value
     match = _MONTH.fullmatch(value) if isinstance(value, str) else None
     if match is None or int(match[1]) < 1:
         raise PydanticCustomError("month", "Use a month in the form YYYY-MM.")

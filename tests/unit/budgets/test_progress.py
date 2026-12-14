@@ -28,3 +28,17 @@ def test_progress(amount: str, spent: str, status: str, percentage: str) -> None
 
     assert (result.status, result.percentage_used) == (status, percentage)
     assert result.remaining == Decimal(amount) - Decimal(spent)
+
+
+def test_month_accepts_text_and_first_day_dates_only() -> None:
+    """D5 G-6: `YYYY-MM` from clients; stored first-day dates when responses are built."""
+    from datetime import date, datetime
+
+    from app.core.clock import parse_month
+
+    assert parse_month("2026-03") == date(2026, 3, 1)
+    assert parse_month(date(2026, 3, 1)) == date(2026, 3, 1)
+    for bad in ("2026-3", "2026-00", "0000-01", "2026-03-01", 202603, date(2026, 3, 2),
+                datetime(2026, 3, 1)):  # fmt: skip
+        with pytest.raises(ValueError):
+            parse_month(bad)
