@@ -23,7 +23,7 @@ from fastapi import Request
 from fastapi.dependencies.models import Dependant
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware import Middleware
@@ -294,3 +294,28 @@ def no_store(request: Request) -> None:
     """Dependency for D6 §6 / D5 G-14: `Cache-Control: no-store` on this route's responses,
     error responses included. Used by the auth endpoints and authenticated routes."""
     setattr(request.state, _NO_STORE_STATE_KEY, True)
+
+
+# Pagination (D5 §5; FR-TXN-05; NFR-PERF-03).
+
+
+class PageParams(BaseModel):
+    """`page` and `page_size` query parameters: use as `Annotated[PageParams, Query()]`. Not
+    `extra="forbid"`: FastAPI would then refuse the route's other query parameters; unknown
+    ones are refused app-wide by `reject_unknown_query_parameters`."""
+
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=20, ge=1, le=100)
+
+    @property
+    def offset(self) -> int:
+        return (self.page - 1) * self.page_size
+
+
+class Page[T](BaseModel):
+    """`{items, total, page, page_size}`; `total` counts every matching row."""
+
+    items: list[T]
+    total: int
+    page: int
+    page_size: int

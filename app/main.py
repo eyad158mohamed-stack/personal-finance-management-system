@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 
+from app.accounts.router import router as accounts_router
 from app.core import health
 from app.core.clock import SystemClock
 from app.core.config import Settings, load_settings
@@ -18,6 +19,7 @@ from app.core.db import create_db_engine
 from app.core.errors import install_error_handlers
 from app.core.http import build_middleware, reject_unknown_query_parameters, require_json_body
 from app.core.logging import configure_logging
+from app.core.security import KeyRing
 
 
 @asynccontextmanager
@@ -44,8 +46,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     install_error_handlers(app)
     app.state.settings = settings
+    app.state.key_ring = KeyRing.from_settings(settings)  # D6 §2.3 step 4
     app.state.clock = SystemClock()  # tests replace it with a FixedClock (NFR-TST-06)
     app.state.engine = create_db_engine(settings)
     app.state.health_engine = health.create_health_engine(settings)
     app.include_router(health.router)
+    app.include_router(accounts_router)
     return app

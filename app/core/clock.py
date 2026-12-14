@@ -11,7 +11,7 @@ from typing import Annotated, Protocol
 from zoneinfo import ZoneInfo, available_timezones
 
 from fastapi import Depends, Request
-from pydantic import AfterValidator, WithJsonSchema
+from pydantic import AfterValidator, PlainSerializer, WithJsonSchema
 from pydantic_core import PydanticCustomError
 
 
@@ -89,3 +89,15 @@ def get_clock(request: Request) -> Clock:
 
 
 ClockDep = Annotated[Clock, Depends(get_clock)]
+
+
+def format_timestamp(value: datetime) -> str:
+    """D5 G-6: RFC 3339 in UTC with a `Z` suffix and microseconds."""
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+UtcTimestamp = Annotated[
+    datetime,
+    PlainSerializer(format_timestamp, return_type=str),
+    WithJsonSchema({"type": "string", "format": "date-time", "readOnly": True}),
+]

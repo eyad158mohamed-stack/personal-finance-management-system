@@ -126,6 +126,9 @@ class AuthenticationFailed(DomainError):
     code = "authentication_failed"
     detail = "Authentication failed."
 
+    def headers(self) -> dict[str, str]:
+        return {"WWW-Authenticate": "Bearer"}  # D5 §2.1
+
 
 class RateLimited(DomainError):
     status = 429

@@ -2,7 +2,9 @@
 
 import os
 import time
+import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ from sqlalchemy import Connection, Engine, text
 
 from alembic import command
 from app.core.config import Settings
+from app.core.security import KeyRing, issue_access_token
 
 TEST_DATABASE_URL = os.environ.get("PFMS_TEST_DATABASE_URL")
 
@@ -19,9 +22,15 @@ TEST_DATABASE_URL = os.environ.get("PFMS_TEST_DATABASE_URL")
 UNREACHABLE_DATABASE_URL = "postgresql+psycopg://pfms:unused_pw@127.0.0.1:1/pfms"
 
 
+TEST_JWT_KID = "test1"
+TEST_JWT_KEY = "test-only-jwt-signing-key-of-32-bytes-or-more"
+
+
 def make_settings(database_url: str = UNREACHABLE_DATABASE_URL, **values: Any) -> Settings:
     """Test-only settings with throw-away values (D8 §4 `settings`)."""
     values.setdefault("environment", "test")
+    values.setdefault("jwt_current_kid", TEST_JWT_KID)
+    values.setdefault("jwt_current_key", SecretStr(TEST_JWT_KEY))
     return Settings(database_url=SecretStr(database_url), **values)
 
 
@@ -54,3 +63,32 @@ def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
         if time.monotonic() > deadline:
             raise TimeoutError("condition not reached")
         time.sleep(0.02)
+
+
+def insert_user(
+    connection: Connection, *, default_currency: str = "EGP", time_zone: str = "UTC"
+) -> uuid.UUID:
+    """A user row written directly (the registration endpoint comes later)."""
+    user_id = connection.execute(
+        text(
+            "INSERT INTO users (email, password_hash, full_name, default_currency, time_zone) "
+            "VALUES (:email, 'not-a-real-hash', 'Test User', :currency, :tz) RETURNING id"
+        ),
+        {
+            "email": f"{uuid.uuid4().hex}@example.test",
+            "currency": default_currency,
+            "tz": time_zone,
+        },
+    ).scalar_one()
+    assert isinstance(user_id, uuid.UUID)
+    return user_id
+
+
+def access_token(user_id: uuid.UUID, now: datetime | None = None) -> str:
+    """A valid access token signed with the test key ring of `make_settings()`."""
+    ring = KeyRing.from_settings(make_settings())
+    return issue_access_token(ring, user_id, now or datetime.now(UTC))
+
+
+def bearer(user_id: uuid.UUID) -> dict[str, str]:
+    return {"Authorization": f"Bearer {access_token(user_id)}"}

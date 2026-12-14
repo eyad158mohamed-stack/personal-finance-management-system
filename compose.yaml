@@ -38,6 +38,9 @@ services:
     environment:
       PFMS_ENVIRONMENT: development
       PFMS_DATABASE_URL: postgresql+psycopg://pfms:pfms_dev_only@db:5432/pfms
+      # Development-only key, published on purpose and refused in production (D6 §2.3).
+      PFMS_JWT_CURRENT_KID: dev1
+      PFMS_JWT_CURRENT_KEY: pfms-development-jwt-key-not-for-production-use
     ports:
       - "127.0.0.1:8000:8000"
 
