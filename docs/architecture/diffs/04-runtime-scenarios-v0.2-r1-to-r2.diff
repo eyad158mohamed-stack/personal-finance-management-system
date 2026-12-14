@@ -1,0 +1,108 @@
+--- v0.2-r1
++++ v0.2-r2
+@@ -1066,8 +1066,9 @@
+         alt zero rows (deleted concurrently)
+             S-->>C: 404, nothing written
+         end
+-        S->>S: re-check the locked row: account unchanged unless the request moves it, kind unchanged unless the request sets it, currency equals the resulting account's [OD-1]
+-        alt a re-checked field changed since the plain read
++        S->>S: re-check, against the initial read, each validation field the request did NOT supply [OD-1]
++        Note over S,DB: account_id absent: the locked account must equal the initially read account.<br/>kind absent: the locked kind must equal the initially read kind.<br/>A field the request supplies is an intentional overwrite and is not compared.<br/>Currency must equal the resulting account's.
++        alt a validation field not supplied by this request changed concurrently
+             S-->>C: 409 concurrent modification (code in D5), nothing written, no automatic retry [OD-3]
+         end
+         S->>S: validate on locked state: resulting account active, same currency for a move, category type equals resulting kind
+@@ -1093,7 +1094,7 @@
+         S->>DB: COMMIT
+         S-->>C: success (status in D5)
+     end
+-    Note over S,DB: The category is deliberately NOT re-checked: a concurrent deletion may have reassigned it to a category of the same type, which keeps the row valid (T-CAT-3). Two edits of the same field: last writer wins in v1.0 [OD-2].
++    Note over S,DB: The category is deliberately NOT a re-checked field: a concurrent deletion may have reassigned it to a category of the same type, which keeps the row valid (T-CAT-3). Fields the request supplies, and all non-validation fields, follow last-writer-wins in v1.0 [OD-2].
+ ```
+ 
+ | Steps | What happens | Requirements | Decisions |
+@@ -1102,13 +1103,24 @@
+ | 3–4 | Stored entry read without a lock, user-scoped; transfer legs excluded | FR-TXN-04, SEC-AUTHZ-01, 02 | ADR-0004; ADR-0006 |
+ | 5–7 | Category lock only when the request sets the category | FR-TXN-02 | C-3; OD-8 (a present field counts as set) |
+ | 8–9 | Resulting account `FOR SHARE` | FR-ACC-05 | MD-2; D3 DP-09 |
+-| 10–13 | Row locked last, refreshed and re-checked; conflict gives 409, no retry | FR-ACC-05, 08 | OD-1, OD-3; C-1 order unchanged |
++| 10–11 | Row locked last and refreshed; deleted concurrently gives 404 | FR-TXN-04 | OD-1; C-1 order unchanged |
++| 12–13 | Validation fields not supplied by the request are compared with the initial read; a concurrent change gives 409 with nothing written, no retry | FR-ACC-05, 08, FR-TXN-02 | OD-1, OD-3 |
+ | 14–17 | Validation on the locked state: active, same currency, type | FR-ACC-05, 08, FR-TXN-02; CR-1 | MD-2 (corrected); D3 DP-02, DP-03 |
+ | 18 | Date rule as for create | FR-TXN-08 | MD-2; ADR-0011 |
+ | 19–21 | Changed columns only, one commit | FR-TXN-04, FR-ACC-08 | ADR-0003; ADR-0020 r4; OD-2, OD-8 |
+ | 22–27 | Delete always allowed, no account lock | FR-TXN-04, FR-ACC-08; CR-1 | MD-2; C-2 |
+ 
+-Tests: T-LOCK-1, T-CAT-1 to T-CAT-3, T-EDIT-1 to T-EDIT-7, T-UPD-1, T-UPD-2, the CR-1 acceptance criteria (scope §4).
++**Validation-field conflicts versus explicit overwrites (OD-1, OD-2).** The validation fields are `account_id` and `kind`: the account lock, the archived and currency checks and the category-type check are decided from them.
++
++| Request | Concurrent committed change | Outcome |
++|---|---|---|
++| Does **not** supply `account_id` | Another request moved the entry | **409**, nothing written. The account checked at step 8 is no longer the entry's account. |
++| Does **not** supply `kind` | Another request changed the kind | **409**, nothing written. The category-type check used the old kind. |
++| **Supplies** `account_id` | Another request moved the entry | **Intentional overwrite:** the requested account wins. It was locked and validated at step 8 and step 14 on the current state. |
++| **Supplies** `kind` (with a matching category) | Another request changed the kind | **Intentional overwrite:** the requested kind wins, validated against the locked category. |
++| Any request | Another request changed a non-validation field (amount, date, description, notes) or the category | No conflict. Changed-columns-only updates merge different fields; the same field is last-writer-wins (OD-2, OD-8). A concurrent category **reassignment** keeps the type, so it is not a conflict. |
++
++Tests: T-LOCK-1, T-CAT-1 to T-CAT-3, T-EDIT-1 to T-EDIT-9, T-UPD-1, T-UPD-2, the CR-1 acceptance criteria (scope §4).
+ 
+ ---
+ 
+@@ -1518,7 +1530,7 @@
+ | SD-11 | FR-AUTH-09 (c), SEC-AUTH-04, 06 | ADR-0005 r24, ADR-0021 S2, ADR-0022; D3 §4.5, DP-08, DQ-06, DQ-09; C-1; MD-1; OD-9 (N-6) | MD-1 tests, T-LOCK-6 |
+ | SD-12 | FR-AUTH-08, SEC-DATA-07 | ADR-0017, ADR-0022 item 10; D3 §7.4, DP-15A; C-1; C-2; MD-1; L-1; OD-9 (N-4) | T-LOCK-1 to 7, T-DEL-1 |
+ | SD-13 | FR-TXN-01 to 03, 08, FR-ACC-05, 08 | ADR-0006, 0008, 0011, 0015, 0020; D3 DP-02, 03, 09; C-2; C-3; MD-2; OD-9 (N-4) | T-LOCK-1, 5, T-CAT-2, 9, T-ACC-DEL-1 |
+-| SD-14 | FR-TXN-04, FR-ACC-05, 08; CR-1 | as SD-13; MD-2 as corrected; C-3; OD-1, OD-2, OD-3, OD-8 | T-LOCK-1, T-CAT-1 to 3, T-EDIT-1 to 7, T-UPD-1, 2, CR-1 criteria |
++| SD-14 | FR-TXN-04, FR-ACC-05, 08; CR-1 | as SD-13; MD-2 as corrected; C-3; OD-1, OD-2, OD-3, OD-8 | T-LOCK-1, T-CAT-1 to 3, T-EDIT-1 to 9, T-UPD-1, 2, CR-1 criteria |
+ | SD-15 | FR-TRF-01 to 04, 07 | ADR-0004, 0015; D3 DP-02, 09, 14; C-2; OD-5 | T-LOCK-4, T-TRF-L1, L2 |
+ | SD-16 | FR-TRF-02, 05, 07, FR-ACC-05 | ADR-0004; D3 DP-14; C-2; MD-2; MD-3; OD-4, OD-5 | T-LOCK-4, T-TRF-E1 to E4, T-TRF-L1, CR-1 criteria |
+ | SD-17 | FR-ACC-03, 05, 06 | D3 DP-09, §7.2, §11.1; C-2; OD-7 (proposed DP-16) | T-LOCK-3, T-DEL-3, T-ACC-DEL-1, T-EDIT-5 |
+@@ -1539,7 +1551,7 @@
+ 
+ | ID | v0.1 item | Decision | Diagrams |
+ |---|---|---|---|
+-| OD-1 | N-5 | Transaction edits keep the C-1 order (user, category if the request sets one, resulting account) and then lock the existing row `FOR UPDATE` **last**, refresh it and re-check it: account unchanged unless the request moves it, kind unchanged unless the request sets it, currency equal to the resulting account's. The category is not re-checked, because a concurrent reassignment keeps the type. | SD-14, SD-18b |
++| OD-1 | N-5 | Transaction edits keep the C-1 order (user, category if the request sets one, resulting account) and then lock the existing row `FOR UPDATE` **last** and refresh it. **Owner clarification:** if `account_id` is absent from the request, the locked row's account must equal the account from the initial read; if `kind` is absent, the locked row's kind must equal the kind from the initial read; a field the request supplies may intentionally replace the current value and is not compared. A concurrent change to a validation field the request did not supply gives 409 with nothing written. The resulting currency must equal the resulting account's. The category is not a re-checked field, because a concurrent reassignment keeps the type. | SD-14, SD-18b |
+ | OD-2 | N-5 | Two concurrent edits of the same field: last writer wins in v1.0. **Owner clarification:** optimistic concurrency with ETag / `If-Match` is kept as a possible future improvement for D5. | SD-14 |
+ | OD-3 | N-5 | A failed re-check returns 409 (code in D5) with nothing written. No automatic retry inside the server. | SD-14 |
+ | OD-4 | N-5 | Transfer edits lock the transfer header `FOR UPDATE` after both accounts. They then write header, out leg, in leg, in that order, and each statement must affect exactly one row. | SD-16 |
+@@ -1608,13 +1620,15 @@
+ 
+ | ID | Test |
+ |---|---|
+-| T-EDIT-1 | Amount edit racing a move to another account followed by an archive of that account: 409, entry unchanged. |
+-| T-EDIT-2 | Category edit racing a kind change: 409, never a raw foreign-key error. |
++| T-EDIT-1 | Edit that does not supply `account_id` (amount only) racing a committed move of the same entry, with and without a later archive of the destination: 409, entry unchanged (validation-field conflict on the account). |
++| T-EDIT-2 | Edit that supplies `category_id` but not `kind`, racing a committed kind change: 409, never a raw foreign-key error (validation-field conflict on the kind). |
+ | T-EDIT-3 | Edit keeping its category racing a category deletion, both orders: both succeed; the entry is reassigned and keeps the edited amount. |
+ | T-EDIT-4 | Edit whose request names the category being deleted: "category not found", no deadlock. |
+ | T-EDIT-5 | Move racing deletion of the source account, both orders: no deadlock; 409 or success. |
+-| T-EDIT-6 | Two edits of different fields both persist; two edits of the same field: last writer wins, no error. |
++| T-EDIT-6 | Concurrent edits of **non-validation** fields (amount, date, description, notes) and of the category: different fields all persist; the same field is last-writer-wins; no error. |
+ | T-EDIT-7 | Edit racing delete of the same entry: 404, nothing written. |
++| T-EDIT-8 | Edit that **supplies** `account_id` racing a committed move of the same entry: succeeds; the requested account wins after its lock and validation (intentional overwrite). The same for a supplied `kind` with a matching category racing a kind change. |
++| T-EDIT-9 | Edit that supplies `kind` and `category_id` but not `account_id`, racing a committed move: 409 (a supplied field does not exempt the fields the request did not supply). |
+ | T-TRF-E1 | Two concurrent transfer edits: header and both legs end with one edit's values. |
+ | T-TRF-E2 | Transfer edit racing transfer delete: 404, no silent success. |
+ | T-TRF-E3 | Transfer edit racing an archive of either account: archived-account error when the archive commits first. |
+@@ -1640,12 +1654,12 @@
+ 
+ ## 7. Mermaid validation
+ 
+-**Tool:** `@mermaid-js/mermaid-cli` 11 (`mmdc`), run in the drafting container on 2026-12-13 for v0.2. Every Mermaid block was extracted from this file and rendered on its own to SVG; changed blocks were also rendered to PNG.
++**Tool:** `@mermaid-js/mermaid-cli` 11 (`mmdc`), run in the drafting container on 2026-12-13 for v0.2 (re-run in full after the OD-1 clarification). Every Mermaid block was extracted from this file and rendered on its own to SVG; changed blocks were also rendered to PNG.
+ 
+ **Checks:**
+ 1. **Syntax:** every block parsed and rendered without error.
+ 2. **Step numbers:** the number of `autonumber` labels in each rendered SVG was compared with the step numbers used in the traceability table under that block. All match. Table step numbers are generated from markers in the diagram source, so a renumbered diagram cannot leave a stale table.
+-3. **Visual review:** SD-14 and SD-17b (the most changed blocks) were inspected for layout, nesting and legibility.
++3. **Visual review:** SD-14 and SD-17b (the most changed blocks) were inspected for layout, nesting and legibility, including the multi-line OD-1 note in SD-14.
+ 
+ | Block | Changed in v0.2 | Messages (numbered steps) | Syntax | Table step numbers versus render |
+ |---|---|---|---|---|
+@@ -1682,4 +1696,4 @@
+ | Version | Date | Change |
+ |---|---|---|
+ | 0.1 | 2026-12-13 | First version: SD-01 to SD-19 drawn from the approved scope v0.7, with traceability tables, the open items N-1 to N-13 and the Mermaid validation record. Kept unchanged in `04-runtime-scenarios.md`. |
+-| 0.2 | 2026-12-13 | Applies the owner decisions OD-1 to OD-9 on N-1 to N-13 (decision report `04-runtime-scenarios-v0.2-decision-report.md`). Changed diagrams: SD-02, 03, 04, 06, 08, 10, 11, 12b, 13, 14, 15, 16, 17b, 18a, 18b. Section 6 rewritten: decisions applied, proposed changes to approved documents, open items assigned to D5, D6, D7, D8, Phase 3, the owner or future ADR work, and new tests. All Mermaid blocks re-validated. Full diff: `diffs/04-runtime-scenarios-v0.1-to-v0.2.diff`. |
++| 0.2 | 2026-12-13 | Applies the owner decisions OD-1 to OD-9 on N-1 to N-13 (decision report `04-runtime-scenarios-v0.2-decision-report.md`), with the owner's clarification of OD-1 (validation-field conflicts versus explicit overwrites, SD-14; T-EDIT-1, 2, 6 corrected; T-EDIT-8, 9 added). Changed diagrams: SD-02, 03, 04, 06, 08, 10, 11, 12b, 13, 14, 15, 16, 17b, 18a, 18b. Section 6 rewritten: decisions applied, proposed changes to approved documents, open items assigned to D5, D6, D7, D8, Phase 3, the owner or future ADR work, and new tests. All Mermaid blocks re-validated. Full diff: `diffs/04-runtime-scenarios-v0.1-to-v0.2.diff`. |

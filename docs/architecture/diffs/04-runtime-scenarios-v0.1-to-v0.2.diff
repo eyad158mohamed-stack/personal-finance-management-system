@@ -1,0 +1,845 @@
+--- 04-runtime-scenarios.md
++++ 04-runtime-scenarios-v0.2.md
+@@ -4,10 +4,10 @@
+ |---|---|
+ | Document | D4, runtime scenarios: 19 Mermaid sequence diagrams (SD-01 to SD-19) |
+ | Phase | 2: System Architecture, deliverable D4 |
+-| Version | 0.1 (draft, awaiting owner review) |
+-| Status | **Draft.** The diagrams restate approved behaviour. Where the approved documents leave a detail open, the diagram marks it and section 5 records it. Nothing here changes an approved document or ADR, and no ADR is created. |
++| Version | 0.2 (approved by the owner on 2026-12-13; v0.1 is kept unchanged as the historical baseline in `04-runtime-scenarios.md`) |
++| Status | **Approved** by the owner on 2026-12-13, after the final independent review. The diagrams restate approved behaviour plus the nine decisions the owner approved on 2026-12-13 for the v0.1 open items (decision report `04-runtime-scenarios-v0.2-decision-report.md`, section 4). Where those decisions touch approved wording, section 6.2 lists the proposed changes; no approved document or ADR is changed and no ADR is created. Remaining open details are assigned in section 6.3. |
+ | Date | 2026-12-13 |
+-| Binding scope | `docs/architecture/04-runtime-scenarios-scope-v0.7.md` (approved 2026-12-13) |
++| Binding scope | `docs/architecture/04-runtime-scenarios-scope-v0.7.md` (approved 2026-12-13), with the owner decisions OD-1 to OD-9 of 2026-12-13 (section 6.1) |
+ | Baseline | SRS v0.3; D1 v0.2; D2 v0.6; D3 v0.7; ADR-0000 to ADR-0022 |
+ | Author | Eyad Mohamed Hosni (owner), drafted with Claude |
+ 
+@@ -35,14 +35,14 @@
+ 
+ - **Locks** are written in capitals with their mode, followed by the rule that requires them, for example `SELECT user FOR KEY SHARE [C-2]`. "Plain read" means a `SELECT` without a row lock.
+ - **Errors** are drawn in `alt` blocks. All error responses use RFC 9457 (ADR-0009). Status codes fixed by approved documents are written as numbers (401, 404, 409, 422, 429, 500, and 202 for the reset request). Every other status or error code is written "**code in D5**".
+-- **Markers for open points:** `[OPEN: …]` in a diagram means the approved documents do not decide the detail. Every `OPEN` marker has an entry in section 5.
++- **Markers for open points:** `[OPEN: …]` in a diagram means the approved documents do not decide the detail. Every `OPEN` marker has an entry in section 6.3, which names who decides it. `[OD-n]` cites an owner decision of 2026-12-13 (section 6.1).
+ - **Decision references:**
+   - ADR-nnnn r*k* = rule *k* of that ADR;
+   - DP-*nn* and DQ-*nn* = D3 decisions;
+   - C-1, C-2, C-3, MD-1 to MD-5, L-1, CR-1, CR-2 = decisions and change requests of the approved scope v0.7;
+   - T-LOCK-*n*, T-CAT-*n* = concurrency tests of scope v0.7 (inputs to D8).
+ 
+-**Lock order (C-1) used in every diagram:** user row → auth rows (reset token, then token families; refresh tokens only after their family) → categories in ascending `id` → accounts in ascending `id` → existing rows changed by the operation. An operation takes only the locks it needs.
++**Lock order (C-1) used in every diagram:** user row → auth rows (reset token, then token families; refresh tokens only after their family) → categories in ascending `id` → accounts in ascending `id`, one statement each → existing rows changed by the operation. An operation takes only the locks it needs. An edit locks the existing row **last** and re-checks it (OD-1, OD-4).
+ 
+ ---
+ 
+@@ -197,6 +197,7 @@
+     CFG->>SEC: HMAC rate-limit keys: separate from JWT keys, at least 32 bytes, at most one previous key
+     CFG->>EM: email backend: not in-memory and not the Mailpit host in production
+     CFG->>CFG: trusted proxy addresses and remaining settings
++    CFG->>SEC: load the PWD-05 breached-password list: file present, version metadata present, not empty [OD-9, N-11]
+     alt any check fails (an invalid entry is never skipped or replaced)
+         CFG-->>M: configuration error (secret values never logged)
+         M-->>UV: abort
+@@ -204,10 +205,11 @@
+     end
+     M->>CUR: build CurrencyRegistry
+     M->>M: create system Clock and the configured EmailSender
+-    M->>DBM: create engine, connection pool and session factory [OPEN: N-11 startup database check]
++    M->>DBM: create engine, connection pool and session factory, no database connection required [OD-9, N-11]
+     M->>CAT: register ledger and budgets reassigners (Protocol)
+     M->>M: install middleware, exception handlers and routers
+-    UV-->>OP: ready, accepting requests
++    UV-->>OP: process live, accepting requests
++    Note over UV,DB: Liveness does not require PostgreSQL. Readiness reflects database availability through the health endpoint (mechanism in D6 and D7).
+ ```
+ 
+ | Steps | What happens | Requirements | Decisions |
+@@ -220,10 +222,11 @@
+ | 10 | HMAC key checks | SEC-DATA-02 | ADR-0022 items 3, 7 |
+ | 11 | Email backend checks | FR-AUTH-11 | ADR-0011 |
+ | 12 | Trusted proxies | — | ADR-0012 |
+-| 13 | Fail fast, nothing served | FR-CUR-02, NFR-MNT-03 | ADR-0005 r28; ADR-0011 |
+-| 16–18 | Cross-cutting services and the database layer | NFR-TST-06 | ADR-0011; ADR-0020 |
+-| 19 | Reassigner registration | FR-CAT-05 | ADR-0018 item 3 |
+-| 20–21 | Application ready | — | D2 §6 |
++| 13 | Breached-password list loaded and validated, otherwise startup fails | PWD-05, PWD-08 | OD-9 (N-11); D6 |
++| 14 | Fail fast, nothing served | FR-CUR-02, NFR-MNT-03 | ADR-0005 r28; ADR-0011 |
++| 17–19 | Cross-cutting services and the database layer; no database connection at startup | NFR-TST-06 | ADR-0011; ADR-0020; OD-9 (N-11) |
++| 20 | Reassigner registration | FR-CAT-05 | ADR-0018 item 3 |
++| 21–22 | Application live; readiness via the health endpoint | NFR-REL-06 | D2 §6; OD-9 (N-11); D6, D7 |
+ 
+ ---
+ 
+@@ -264,7 +267,7 @@
+     end
+     RES-->>S: default currency
+     rect rgb(226, 244, 228)
+-    Note over S,PW: No SQL has run yet, so no transaction is open [OPEN: N-1 placement of hashing in registration]
++    Note over S,PW: No SQL has run yet, so no transaction is open. No uniqueness pre-check. [OD-9, N-1]
+     S->>PW: NFKC, then PWD-01 to PWD-07 (PWD-06 against the normalised email)
+     alt policy fails
+         PW-->>S: rule failed
+@@ -298,7 +301,7 @@
+ | 5 | Canonical email normalisation | FR-AUTH-01 | ADR-0022 item 1; D3 DQ-04, DP-11 |
+ | 6–11 | One resolution function: explicit (422 if unsupported), mapped, fallback | CR-2 (FR-AUTH-01 change), FR-CUR-03 | D3 DQ-03; MD-5 with R-3 |
+ | 13–14 | Password policy | FR-AUTH-02, PWD-01 to 07 | — |
+-| 16 | Argon2id outside any transaction | SEC-AUTH-01 | N-1 (open) |
++| 16 | Argon2id before the first SQL statement | SEC-AUTH-01 | OD-9 (N-1) |
+ | 17–20 | One insert; uniqueness decided by the database | FR-AUTH-01 | ADR-0020 r4; D3 §11.1 |
+ | 21 | Country not stored | CR-2 | MD-5; D3 §14.2 |
+ | 23–27 | Suggestion endpoint, same function, no Session | CR-2 (proposed FR-AUTH-12) | MD-5; D2 §7.2 (endpoints without a Session) |
+@@ -356,7 +359,7 @@
+         S->>S: stored hash still equals the verified hash?
+         alt hash changed (concurrent password change) or user row gone
+             S->>DB: ROLLBACK (helper)
+-            S-->>C: 401 [OPEN: N-2 whether S1 also counts this]
++            S-->>C: 401 generic, no S1 increment [OD-9, N-2]
+         end
+         S->>DB: INSERT token family, INSERT first refresh token (SHA-256 hash only, expires now + 7 days)
+         S->>DB: COMMIT
+@@ -373,7 +376,7 @@
+ | 9–11 | Read, copy to locals, end the read transaction | — | ADR-0020 r9 (a)–(c) |
+ | 12–13 | Argon2id with nothing held; dummy hash | SEC-AUTH-01, 05 | ADR-0020 r9 (d)–(e); ADR-0005 r25 |
+ | 14–17 | Failed attempt persisted (S1), generic 401 | SEC-AUTH-04, 05 | ADR-0021 S1; ADR-0022 items 5, 9, 11 |
+-| 18–20 | User `FOR SHARE`, hash re-check | SEC-AUTH-03 | ADR-0005 r25; C-1; N-2 (open) |
++| 18–20 | User `FOR SHARE`, hash re-check; not counted as a failed attempt | SEC-AUTH-03, 05 | ADR-0005 r25; C-1; OD-9 (N-2) |
+ | 22–23 | New family and first refresh token | FR-AUTH-03, SEC-AUTH-03 | ADR-0005 r2, r10; D3 DP-07 |
+ | 24–25 | Tokens in the body | FR-AUTH-03, SEC-AUTH-02 | ADR-0005 r1, r3, r7 |
+ 
+@@ -459,7 +462,7 @@
+     end
+     S->>DB: SELECT token family FOR UPDATE [ADR-0005 r13, r15 b] (no user lock, C-1)
+     alt family row gone (user deleted after the lookup)
+-        S-->>C: 401 [OPEN: N-12 not stated by r15]
++        S-->>C: 401, nothing written [OD-9, N-12]
+     end
+     S->>DB: SELECT the token again (family lock held)
+     alt 1. family revoked
+@@ -485,7 +488,7 @@
+ |---|---|---|---|
+ | 1–4 | Refresh token only in the body; one `now` | FR-AUTH-04 | ADR-0005 r3, r8, r14 |
+ | 5–6 | Lookup by hash; unknown gives 401 | SEC-AUTH-03 | ADR-0005 r2, r15 (a) |
+-| 7–8 | Family lock; no user lock | SEC-AUTH-03 | ADR-0005 r13; C-1; N-12 (open) |
++| 7–8 | Family lock; no user lock; family gone gives 401 | SEC-AUTH-03 | ADR-0005 r13; C-1; OD-9 (N-12) |
+ | 9–12 | Classification cases 1 and 2, identical 401 | SEC-AUTH-03 | ADR-0005 r15 (c)–(d), r16–17 |
+ | 14 | Case 3: reuse handled by S3 | SEC-AUTH-03 | ADR-0005 r15, r18; ADR-0021 item 4 |
+ | 16–20 | Case 4: rotate in one transaction | FR-AUTH-04, SEC-AUTH-02, 03 | ADR-0005 r10–12; D3 DP-07 |
+@@ -602,8 +605,9 @@
+     Note over S,DB: One transaction. Enter helper. Autobegins at the lookup, ends with the helper commit.
+     S->>DB: SELECT refresh token by hash (plain read)
+     alt no row
+-        S-->>C: response not defined, nothing changed [OPEN: N-9]
++        S-->>C: the same success response, nothing changed [OD-9, N-9]
+     end
++    Note over S,DB: A token row in any state (unused, used or expired) revokes its family [OD-9, N-9]
+     S->>DB: SELECT token family FOR UPDATE [ADR-0005 r13, r23] (no user lock, C-1)
+     S->>DB: UPDATE family SET revoked (one-way, no change if already revoked)
+     S->>DB: COMMIT
+@@ -615,7 +619,7 @@
+ | Steps | What happens | Requirements | Decisions |
+ |---|---|---|---|
+ | 1 | Refresh token accepted only here and at refresh | FR-AUTH-05 | ADR-0005 r3, r8; D2 assumption 9 (open, D5) |
+-| 4–5 | Lookup; unknown token | FR-AUTH-05 | N-9 (open) |
++| 4–5 | Lookup; unknown token gets the same response | FR-AUTH-05 | OD-9 (N-9); status in D5 |
+ | 6–8 | Family revoked under the family lock | FR-AUTH-05, SEC-AUTH-03 | ADR-0005 r10–13, r23; C-1 |
+ | 9 | Accepted access-token risk | SEC-AUTH-02 | ADR-0005 r26 |
+ 
+@@ -721,7 +725,7 @@
+     end
+     S-->>R: user_id if the user exists, otherwise nothing
+     opt user exists
+-        R->>BT: schedule background task with user_id [OPEN: N-10 order versus MD-4]
++        R->>BT: schedule background task with user_id, after the service commit [OD-9, N-10, ADR-0016 r7]
+     end
+     R-->>C: 202, identical body for every email
+     Note over BT: Runs after the response has been sent
+@@ -729,14 +733,14 @@
+     Note over BT,DB: Task transaction. Own Session from core.db, autobegins at the user lock, commits.
+     BT->>DB: SELECT user by id FOR KEY SHARE [C-1 task lock]
+     alt user row gone (deleted meanwhile)
+-        BT->>DB: ROLLBACK, no token, no email [OPEN: N-3]
++        BT->>DB: ROLLBACK, no token, no email, structured log event with request ID and reason only [OD-9, N-3]
+     end
+     BT->>BT: random token of at least 256 bits, SHA-256 hash, expires now + 30 minutes
+     BT->>DB: upsert the user's reset-token row, replacing any previous one (one row per user)
+     BT->>DB: COMMIT
+     end
+     rect rgb(226, 244, 228)
+-    Note over BT,LOG: Delivery outside any transaction [OPEN: N-3 commit before send]
++    Note over BT,LOG: Delivery outside any transaction, only after the token commit [OD-9, N-3]
+     BT->>EM: send the reset message with the raw token in the link
+     alt delivery fails
+         BT->>LOG: structured event: request ID, user UUID, error type only
+@@ -750,10 +754,10 @@
+ | 5–6 | Read-only check; 429 writes nothing | SEC-AUTH-04 | MD-4 steps 2; ADR-0022 items 6, 8 |
+ | 7 | Increment only after the check passed, for every email | SEC-AUTH-04, 05 | MD-4 step 3; ADR-0011 rule 3; ADR-0022 items 5, 9, 11 |
+ | 9–10 | User lookup, one commit | FR-AUTH-09 (a) | MD-4 steps 4, 6; ADR-0020 r4 |
+-| 11–13 | Router schedules the task; identical 202 | FR-AUTH-09 (a) | ADR-0011; ADR-0016 r7; N-10 (open) |
+-| 14–15 | Task Session; user `FOR KEY SHARE` | — | ADR-0020 r11; C-1; N-3 (open) |
++| 11–13 | Router schedules the task after the commit; identical 202 | FR-AUTH-09 (a) | ADR-0011; ADR-0016 r7; OD-9 (N-10: MD-4 steps 5 and 6 are not an execution order) |
++| 14–15 | Task Session; user `FOR KEY SHARE`; user gone ends the task | — | ADR-0020 r11; C-1; OD-9 (N-3) |
+ | 16–18 | Token: random, hashed, 30 minutes, replaces the previous one | FR-AUTH-09 (b), SEC-AUTH-06 | ADR-0011; D3 DP-08, DQ-06 |
+-| 19–20 | Delivery through the backend; safe failure log | FR-AUTH-11, SEC-AUTH-07, NFR-OBS-02 | ADR-0011 rules 1, 2, 5; N-3 (open) |
++| 19–20 | Commit, then send; safe failure log | FR-AUTH-11, SEC-AUTH-07, NFR-OBS-02 | ADR-0011 rules 1, 2, 5; OD-9 (N-3) |
+ 
+ ---
+ 
+@@ -773,7 +777,7 @@
+     participant DB as PostgreSQL
+ 
+     C->>R: complete reset: reset token, new password
+-    R->>R: schema validation (422 on failure, no counter involved) [OPEN: N-6]
++    R->>R: schema checks shape only (422 on failure, not counted). Policy runs in the service. [OD-9, N-6]
+     R->>S: complete_reset(data)
+     S->>S: SHA-256 of the token, now once, client IP [OPEN: F-08 trusted proxy source]
+     rect rgb(225, 236, 252)
+@@ -831,7 +835,7 @@
+ 
+ | Steps | What happens | Requirements | Decisions |
+ |---|---|---|---|
+-| 1–4 | Input; client IP from trusted proxy handling | FR-AUTH-09 (c) | ADR-0012; D3 F-08 (open); N-6 (open) |
++| 1–4 | Shape-only schema (not counted); client IP from trusted proxy handling | FR-AUTH-09 (c) | ADR-0012; OD-9 (N-6); D3 F-08 (open, D6/D7) |
+ | 5–7 | One unlocked lookup fixes the set and the subjects | SEC-AUTH-04 | C-1 (1); D3 §4.5 rules (a)–(b), DQ-09; ADR-0022 (IP scope extension pending, F-06) |
+ | 8–9 | Read-only check of the set; 429 writes nothing | SEC-AUTH-04 | D3 §4.5 rule (c) and the 429 rule |
+ | 10–11 | End the read transaction | — | MD-1 step 2 |
+@@ -924,7 +928,7 @@
+         D->>DB: delete counters, DELETE user (cascade), COMMIT
+         DB-->>W: wait ends, zero rows (user gone)
+         W->>DB: ROLLBACK (helper), nothing written, no orphan
+-        W-->>CW: error [OPEN: N-4 response for a deleted user]
++        W-->>CW: 401, same body as current_user finding no user [OD-9, N-4]
+     else Order 2: the write locks the user first
+         W->>DB: SELECT user FOR KEY SHARE [C-2]
+         D->>DB: SELECT user FOR UPDATE waits
+@@ -938,10 +942,10 @@
+ 
+ | Steps | What happens | Requirements | Decisions |
+ |---|---|---|---|
+-| 1–5 | Deletion first: the write waits, finds no user, fails cleanly | SEC-DATA-07 | C-2; D3 DP-15A; N-4 (open) |
++| 1–5 | Deletion first: the write waits, finds no user, 401 | SEC-DATA-07 | C-2; D3 DP-15A; OD-9 (N-4) |
+ | 7–12 | Write first: it commits, then the cascade removes it | FR-AUTH-08, SEC-DATA-07 | C-2; ADR-0017 |
+ 
+-Tests: T-LOCK-1 to T-LOCK-4 and T-LOCK-7 (deletion against each kind of write), T-LOCK-5 (two writes by the same user do not block each other), T-LOCK-6 (reset completion against deletion). The evidence is from a minimal schema; U-3 assigns the re-run on the real schema to Phase 3.
++Tests: T-LOCK-1 to T-LOCK-4 and T-LOCK-7 (deletion against each kind of write; the deleted-user response is 401, OD-9), T-LOCK-5 (two writes by the same user do not block each other), T-LOCK-6 (reset completion against deletion). The evidence is from a minimal schema; U-3 assigns the re-run on the real schema to Phase 3.
+ 
+ ---
+ 
+@@ -975,7 +979,7 @@
+     Note over S: enter core.db helper
+     S->>DB: SELECT user FOR KEY SHARE [C-2]
+     alt zero rows (user deleted concurrently)
+-        S-->>C: error, nothing written [OPEN: N-4]
++        S-->>C: 401, nothing written [OD-9, N-4]
+     end
+     S->>CS: get usable category with lock
+     CS->>DB: SELECT category by id, own or system, FOR KEY SHARE [C-3]
+@@ -1012,20 +1016,20 @@
+ | Steps | What happens | Requirements | Decisions |
+ |---|---|---|---|
+ | 1–5 | Input and the Money contract | FR-TXN-01, 03, SEC-DATA-03 | D2 §4.3; ADR-0016 |
+-| 7–8 | User `FOR KEY SHARE` first | — | C-2; N-4 (open) |
++| 7–8 | User `FOR KEY SHARE` first; user gone gives 401 | — | C-2; OD-9 (N-4) |
+ | 9–14 | Category `FOR KEY SHARE` before the account; type match | FR-TXN-01, 02, FR-CAT-02 | C-3; D3 DP-03; ADR-0006 |
+ | 15–18 | Account `FOR SHARE`; must be the user's and active | FR-ACC-05, SEC-AUTHZ-01 | D3 DP-09, §11.2; MD-2; ADR-0006 |
+ | 19–21 | Date not later than the user's today | FR-TXN-08 | ADR-0011 (Clock, user's today) |
+ | 22–24 | Insert through the ledger, one commit | FR-TXN-01, 03, FR-ACC-08 | ADR-0008, ADR-0015, ADR-0020 r4–6; D3 DP-02, DP-03 |
+ | 25 | 201, money as a string | NFR-API-05 | D2 §4.3, §7.3 |
+ 
+-Tests: T-LOCK-1, T-LOCK-5, T-CAT-2, T-CAT-9.
++Tests: T-LOCK-1, T-LOCK-5, T-CAT-2, T-CAT-9, T-ACC-DEL-1.
+ 
+ ---
+ 
+ ### SD-14: Edit, move and delete a transaction
+ 
+-**Purpose.** MD-2 as corrected: an edit must **result** in an active account, moving out of an archived account is allowed, a move needs the same currency, and delete is always allowed with no account lock. C-3: a category lock only when the category changes.
++**Purpose.** MD-2 as corrected: an edit must **result** in an active account, moving out of an archived account is allowed, a move needs the same currency, and delete is always allowed with no account lock. C-3: a category lock only when the request sets the category. OD-1: the existing row is locked **last** and re-checked, so validation never uses stale state. OD-8: only the fields in the request are written.
+ 
+ ```mermaid
+ sequenceDiagram
+@@ -1039,32 +1043,44 @@
+     participant DB as PostgreSQL
+ 
+     Note over C,DB: SD-01 frame applies: current_user autobegins the transaction, schemas validate (422), the helper completes it
+-    alt Edit or move (amount, type, date, category, account, description, notes)
+-        C->>S: update transaction {id} with the changed fields
++    alt Edit or move (any of amount, type, date, category, account, description, notes)
++        C->>S: update transaction {id} with only the fields to change (PATCH semantics, exclude_unset)
+         Note over S: enter core.db helper
+         S->>DB: SELECT user FOR KEY SHARE [C-2]
+-        S->>L: load the entry by id and user, income or expense only (plain read) [OPEN: N-5]
++        S->>L: load the entry by id and user, income or expense only (plain read)
+         alt not found or another user's
+             S-->>C: 404
+         end
+-        S->>S: resulting values = stored values overlaid with the request
+-        opt category changes
+-            S->>CS: SELECT new category, own or system, FOR KEY SHARE [C-3]
+-            alt not found
++        S->>S: resulting values = stored values overlaid with the request fields
++        opt request contains category_id (even the current value)
++            S->>CS: SELECT category by id, own or system, FOR KEY SHARE [C-3]
++            alt zero rows
+                 S-->>C: category not found (code in D5)
+             end
+         end
+-        S->>S: resulting category type equals resulting type
+         S->>AS: SELECT RESULTING account by id and user FOR SHARE [MD-2] (a source account being left is not locked)
+         alt resulting account not found
+             S-->>C: not found (code in D5)
+-        else resulting account archived (includes staying in an archived account)
++        end
++        S->>L: SELECT entry by id and user FOR UPDATE, refresh the loaded object (lock taken LAST) [OD-1]
++        alt zero rows (deleted concurrently)
++            S-->>C: 404, nothing written
++        end
++        S->>S: re-check, against the initial read, each validation field the request did NOT supply [OD-1]
++        Note over S,DB: account_id absent: the locked account must equal the initially read account.<br/>kind absent: the locked kind must equal the initially read kind.<br/>A field the request supplies is an intentional overwrite and is not compared.<br/>Currency must equal the resulting account's.
++        alt a validation field not supplied by this request changed concurrently
++            S-->>C: 409 concurrent modification (code in D5), nothing written, no automatic retry [OD-3]
++        end
++        S->>S: validate on locked state: resulting account active, same currency for a move, category type equals resulting kind
++        alt resulting account archived (includes staying in an archived account)
+             S-->>C: archived-account error (code in D5)
+-        else moved and the currency differs from the transaction's
++        else moved and the currency differs
+             S-->>C: currency-mismatch error (code in D5)
++        else category type differs from the resulting kind
++            S-->>C: error (code in D5)
+         end
+         S->>CL: resulting date not later than the user's today
+-        S->>L: UPDATE entry by id and user, changed columns only (row lock taken by the UPDATE)
++        S->>L: UPDATE entry by id and user, request fields only (ORM unit of work, never merge or full-row write) [OD-8]
+         S->>DB: COMMIT
+         S-->>C: 200 updated transaction
+     else Delete
+@@ -1078,19 +1094,33 @@
+         S->>DB: COMMIT
+         S-->>C: success (status in D5)
+     end
++    Note over S,DB: The category is deliberately NOT a re-checked field: a concurrent deletion may have reassigned it to a category of the same type, which keeps the row valid (T-CAT-3). Fields the request supplies, and all non-validation fields, follow last-writer-wins in v1.0 [OD-2].
+ ```
+ 
+ | Steps | What happens | Requirements | Decisions |
+ |---|---|---|---|
+-| 1–2 | Edit starts with the user lock | FR-TXN-04 | C-2 |
+-| 3–4 | Stored entry read, user-scoped; transfer legs excluded | FR-TXN-04, SEC-AUTHZ-01, 02 | ADR-0004; ADR-0006; N-5 (open) |
+-| 5–8 | Category lock only when the category changes; type rule | FR-TXN-02 | C-3; D3 DP-03 |
+-| 9–12 | Resulting account: own, active, same currency | FR-ACC-05, 08; CR-1 | MD-2 (corrected); D3 DP-02, DP-09 |
+-| 13 | Date rule as for create | FR-TXN-08 | MD-2 ("otherwise as for create"); ADR-0011 |
+-| 14–16 | Update and commit; balances follow (computed on read) | FR-TXN-04, FR-ACC-08 | ADR-0003; ADR-0020 r4; N-13 (changed columns only) |
+-| 17–22 | Delete always allowed, no account lock | FR-TXN-04, FR-ACC-08; CR-1 | MD-2; C-2 |
++| 1–2 | PATCH request; user lock first | FR-TXN-04 | C-2; OD-8 |
++| 3–4 | Stored entry read without a lock, user-scoped; transfer legs excluded | FR-TXN-04, SEC-AUTHZ-01, 02 | ADR-0004; ADR-0006 |
++| 5–7 | Category lock only when the request sets the category | FR-TXN-02 | C-3; OD-8 (a present field counts as set) |
++| 8–9 | Resulting account `FOR SHARE` | FR-ACC-05 | MD-2; D3 DP-09 |
++| 10–11 | Row locked last and refreshed; deleted concurrently gives 404 | FR-TXN-04 | OD-1; C-1 order unchanged |
++| 12–13 | Validation fields not supplied by the request are compared with the initial read; a concurrent change gives 409 with nothing written, no retry | FR-ACC-05, 08, FR-TXN-02 | OD-1, OD-3 |
++| 14–17 | Validation on the locked state: active, same currency, type | FR-ACC-05, 08, FR-TXN-02; CR-1 | MD-2 (corrected); D3 DP-02, DP-03 |
++| 18 | Date rule as for create | FR-TXN-08 | MD-2; ADR-0011 |
++| 19–21 | Changed columns only, one commit | FR-TXN-04, FR-ACC-08 | ADR-0003; ADR-0020 r4; OD-2, OD-8 |
++| 22–27 | Delete always allowed, no account lock | FR-TXN-04, FR-ACC-08; CR-1 | MD-2; C-2 |
+ 
+-Tests: T-LOCK-1, T-CAT-1 to T-CAT-3, the CR-1 acceptance criteria (scope §4).
++**Validation-field conflicts versus explicit overwrites (OD-1, OD-2).** The validation fields are `account_id` and `kind`: the account lock, the archived and currency checks and the category-type check are decided from them.
++
++| Request | Concurrent committed change | Outcome |
++|---|---|---|
++| Does **not** supply `account_id` | Another request moved the entry | **409**, nothing written. The account checked at step 8 is no longer the entry's account. |
++| Does **not** supply `kind` | Another request changed the kind | **409**, nothing written. The category-type check used the old kind. |
++| **Supplies** `account_id` | Another request moved the entry | **Intentional overwrite:** the requested account wins. It was locked and validated at step 8 and step 14 on the current state. |
++| **Supplies** `kind` (with a matching category) | Another request changed the kind | **Intentional overwrite:** the requested kind wins, validated against the locked category. |
++| Any request | Another request changed a non-validation field (amount, date, description, notes) or the category | No conflict. Changed-columns-only updates merge different fields; the same field is last-writer-wins (OD-2, OD-8). A concurrent category **reassignment** keeps the type, so it is not a conflict. |
++
++Tests: T-LOCK-1, T-CAT-1 to T-CAT-3, T-EDIT-1 to T-EDIT-9, T-UPD-1, T-UPD-2, the CR-1 acceptance criteria (scope §4).
+ 
+ ---
+ 
+@@ -1116,8 +1146,8 @@
+     alt same account
+         S-->>C: error (code in D5), database CHECK as backstop
+     end
+-    S->>AS: SELECT lower-id account by id and user FOR SHARE [DP-09]
+-    S->>AS: SELECT higher-id account by id and user FOR SHARE, separate statement [OPEN: N-7]
++    S->>AS: SELECT lower-id account by id and user FOR SHARE [DP-09, OD-5]
++    S->>AS: SELECT higher-id account by id and user FOR SHARE, separate statement [OD-5]
+     alt either not found
+         S-->>C: not found (code in D5)
+     else either archived
+@@ -1137,18 +1167,18 @@
+ |---|---|---|---|
+ | 1–2 | Input; user lock first | FR-TRF-01, 07 | C-2 |
+ | 3–4 | Different accounts | FR-TRF-03 | D3 §5.4 (CHECK) |
+-| 5–9 | Both accounts `FOR SHARE`, ascending id; own, active, same currency | FR-TRF-03, FR-ACC-05 | D3 DP-09, §11.2, DP-02; MD-2; N-7 (open) |
++| 5–9 | Both accounts `FOR SHARE`, one statement each, ascending id; own, active, same currency | FR-TRF-03, FR-ACC-05 | D3 DP-09, §11.2, DP-02; MD-2; OD-5 |
+ | 10 | Date rule | FR-TRF-07 | ADR-0011 |
+ | 11–13 | Header and two legs atomically, legs not income or expense | FR-TRF-02, 04, FR-ACC-08 | ADR-0004; ADR-0015; D3 DP-01, DP-14, §5.4 |
+ | 14 | Response | FR-TRF-01 | D2 Q-02 (D5) |
+ 
+-Tests: T-LOCK-4; AC-06 and the leg-consistency test (D3 §5.4).
++Tests: T-LOCK-4; T-TRF-L1, T-TRF-L2; AC-06 and the leg-consistency test (D3 §5.4).
+ 
+ ---
+ 
+ ### SD-16: Edit and delete a transfer
+ 
+-**Purpose.** MD-3: only amount, date and description can change, header and both legs together; both accounts must be active (MD-2). Delete is always allowed.
++**Purpose.** MD-3: only amount, date and description can change, header and both legs together; both accounts must be active (MD-2). OD-4: the header is locked after both accounts, and the writes always go header, out leg, in leg, each affecting exactly one row. Delete is always allowed.
+ 
+ ```mermaid
+ sequenceDiagram
+@@ -1165,17 +1195,27 @@
+         C->>S: update transfer {id}: amount, date, description
+         Note over S: enter core.db helper
+         S->>DB: SELECT user FOR KEY SHARE [C-2]
+-        S->>DB: SELECT transfer by id and user (plain read) [OPEN: N-5]
++        S->>DB: SELECT transfer by id and user (plain read, the two account ids are immutable)
+         alt not found or another user's
+             S-->>C: 404
+         end
+-        S->>AS: SELECT both accounts FOR SHARE in ascending id, one statement each [DP-09, N-7]
++        S->>AS: SELECT lower-id account by id and user FOR SHARE [DP-09, OD-5]
++        S->>AS: SELECT higher-id account by id and user FOR SHARE, separate statement [OD-5]
+         alt either account archived
+             S-->>C: archived-account error (code in D5)
+         end
+-        S->>CL: new date not later than the user's today
+-        S->>DB: UPDATE transfer header (amount, date, description)
+-        L->>DB: UPDATE the out leg and the in leg (amount, date)
++        S->>DB: SELECT transfer header by id and user FOR UPDATE (after both accounts) [OD-4]
++        alt zero rows (deleted concurrently)
++            S-->>C: 404, nothing written
++        end
++        S->>CL: new date not later than the user's today, amount rules
++        S->>DB: 1. UPDATE transfer header (amount, date, description)
++        L->>DB: 2. UPDATE the transfer_out leg (amount, date)
++        L->>DB: 3. UPDATE the transfer_in leg (amount, date)
++        alt any of the three statements affected other than one row
++            S->>DB: ROLLBACK (helper)
++            S-->>C: 500 generic (invariant breach, logged)
++        end
+         S->>DB: COMMIT
+         S-->>C: 200 updated transfer
+     else Delete
+@@ -1189,23 +1229,27 @@
+         S->>DB: COMMIT
+         S-->>C: success (status in D5)
+     end
++    Note over S,DB: Edits and deletes of one transfer serialise on the header row. Without the header lock and the fixed leg order, two edits deadlocked on PostgreSQL 16 (decision report, T1b).
+ ```
+ 
+ | Steps | What happens | Requirements | Decisions |
+ |---|---|---|---|
+-| 1–4 | Edit of amount, date and description only; user lock; ownership | FR-TRF-05, SEC-AUTHZ-02 | MD-3; C-2; N-5 (open) |
+-| 5–6 | Both accounts active | FR-ACC-05 | MD-2; D3 DP-09; N-7 (open) |
+-| 7 | Date rule | FR-TRF-07 | MD-3 (creation rules apply) |
+-| 8–11 | Header and both legs in one transaction | FR-TRF-05, FR-ACC-08 | MD-3; D3 DP-14, §5.4; ADR-0004 |
+-| 12–17 | Delete always allowed; legs cascade | FR-TRF-05; CR-1 | MD-2; D3 §5.4; C-2 |
++| 1–2 | Edit of amount, date and description only; user lock first | FR-TRF-05 | MD-3; C-2 |
++| 3–4 | Stored transfer read, user-scoped; account ids immutable | FR-TRF-05, SEC-AUTHZ-02 | MD-3; ADR-0006 |
++| 5–7 | Both accounts `FOR SHARE`, one statement each, ascending id; both active | FR-ACC-05 | MD-2; D3 DP-09; OD-5 |
++| 8–9 | Header locked after the accounts; concurrent delete gives 404 | FR-TRF-05 | OD-4 |
++| 10 | Date and amount rules | FR-TRF-07 | MD-3 (creation rules apply) |
++| 11–14 | Header, out leg, in leg in fixed order, each exactly one row | FR-TRF-02, 05, FR-ACC-08 | OD-4; MD-3; D3 DP-14, §5.4; ADR-0004 |
++| 16–17 | One commit | FR-TRF-05 | ADR-0020 r4 |
++| 18–23 | Delete always allowed; legs cascade | FR-TRF-05; CR-1 | MD-2; D3 §5.4; C-2 |
+ 
+-Tests: T-LOCK-4; the CR-1 acceptance criteria.
++Tests: T-LOCK-4, T-TRF-E1 to T-TRF-E4, T-TRF-L1, the CR-1 acceptance criteria.
+ 
+ ---
+ 
+ ### SD-17: Archive versus a concurrent write; account deletion
+ 
+-**Purpose.** (a) How the account `FOR SHARE` lock of DP-09 keeps FR-ACC-05 true when an archive races a write. (b) Account deletion with its service check and the database backstop.
++**Purpose.** (a) How the account `FOR SHARE` lock of DP-09 keeps FR-ACC-05 true when an archive races a write. (b) Account deletion with its account `FOR UPDATE` lock (OD-7), an authoritative in-use check and the database backstop.
+ 
+ **SD-17a: archive racing a transaction create**
+ 
+@@ -1254,48 +1298,48 @@
+     participant AS as accounts.service
+     participant L as ledger
+     participant DB as PostgreSQL
+-    participant TS as transactions.service (concurrent create)
++    participant TS as transactions.service (concurrent create or move-in)
+ 
+     Note over C,DB: SD-01 frame applies (current_user, schema, helper)
+     C->>AS: delete account {id}
+     AS->>DB: SELECT user FOR KEY SHARE [C-2]
+-    AS->>DB: SELECT account by id and user (plain read) [OPEN: N-8 explicit account lock]
+-    alt not found or another user's
++    alt a concurrent create or move-in already holds the account FOR SHARE
++        AS->>DB: SELECT account by id and user FOR UPDATE waits until that write commits [OD-7]
++    else no concurrent write
++        AS->>DB: SELECT account by id and user FOR UPDATE [OD-7, proposed DP-16]
++    end
++    alt zero rows (missing or another user's)
+         AS-->>C: 404
+     end
+-    AS->>L: does the account have entries or transfers?
+-    alt it has
++    Note over AS,DB: While FOR UPDATE is held, no entry, transfer or move-in can reach the account, because each of them needs FOR SHARE on it (DP-09)
++    AS->>L: does the account have entries or transfers? (authoritative under the lock)
++    alt it has (including one committed by the write that was waited for)
+         AS-->>C: 409, archive instead (code in D5)
+     end
+-    AS->>DB: DELETE account by id and user
+-    alt a concurrent create holds the account FOR SHARE
+-        Note over DB: DELETE waits for the create to commit
+-        DB-->>AS: NO ACTION foreign key fails at the end of the statement (the new entry references the account)
+-        AS->>DB: ROLLBACK (helper maps the known constraint)
+-        AS-->>C: 409 (code in D5)
+-    else the delete runs first
++    AS->>DB: DELETE account by id and user (NO ACTION foreign keys remain the backstop)
++    AS->>DB: COMMIT
++    AS-->>C: success (status in D5)
++    opt a write that arrived after the lock
+         TS->>DB: SELECT account FOR SHARE waits, then finds zero rows
+         TS-->>TS: not found (code in D5), nothing written
+     end
+-    AS->>DB: COMMIT
+-    AS-->>C: success (status in D5)
+ ```
+ 
+ | Steps | What happens | Requirements | Decisions |
+ |---|---|---|---|
+-| 1–4 | User lock, owned account | FR-ACC-06, SEC-AUTHZ-02 | C-2; ADR-0006; N-8 (open) |
+-| 5–6 | Service check first | FR-ACC-06 | D3 §7.2 (T-DEL-3) |
+-| 7–9 | Database backstop under a race | FR-ACC-06 | D3 §7.2 (NO ACTION), §11.1; ADR-0020 r4 (constraint mapping) |
+-| 11 | The racing create finds no account | FR-ACC-06 | D3 §11.1; DP-09 |
+-| 13–14 | Deletion committed | FR-ACC-06 | ADR-0020 r4 |
++| 1–2 | User lock first | FR-ACC-06 | C-2 |
++| 3–5 | Account `FOR UPDATE`, requester-scoped; waits for in-flight writes | FR-ACC-06, SEC-AUTHZ-02 | OD-7 (proposed D3 DP-16); ADR-0006 |
++| 6–7 | In-use check under the lock gives a clean 409, never a raw constraint error | FR-ACC-06 | OD-7; D3 §7.2 (T-DEL-3 backstop) |
++| 8–10 | Delete and commit | FR-ACC-06 | D3 §7.2; ADR-0020 r4 |
++| 11 | A later write finds no account | FR-ACC-06 | D3 §11.1; DP-09 |
+ 
+-Tests: T-LOCK-3; T-DEL-3 (D3 §7.2).
++Tests: T-LOCK-3; T-DEL-3 (D3 §7.2); T-ACC-DEL-1; T-EDIT-5.
+ 
+ ---
+ 
+ ### SD-18: Delete a category with reassignment, with racing edits and a racing deletion
+ 
+-**Purpose.** (a) The C-3 flow: same-category rejection before any category lock, one lock statement per category in ascending `id` order, the mandatory five-point re-check, then the ADR-0018 reassigners. (b) The races that C-3 resolves.
++**Purpose.** (a) The C-3 flow: same-category rejection before any category lock, one requester-scoped lock statement per category in ascending `id` order (OD-6), the mandatory five-point re-check, then the ADR-0018 reassigners. (b) The races that C-3 resolves, with the edit flow of OD-1.
+ 
+ **SD-18a: deletion**
+ 
+@@ -1313,7 +1357,7 @@
+     Note over S: enter core.db helper
+     S->>DB: SELECT user FOR KEY SHARE [C-2]
+     alt no replacement supplied
+-        S->>DB: SELECT X by id and user FOR UPDATE [DP-15B, OPEN: N-8 predicate]
++        S->>DB: SELECT X WHERE id = X AND user_id = requester FOR UPDATE [DP-15B, OD-6]
+         alt not found
+             S-->>C: 404
+         end
+@@ -1330,8 +1374,9 @@
+             S-->>C: domain error (code in D5), no category lock taken, nothing changed
+         end
+         S->>S: order X and Y by ascending id
+-        S->>DB: lock the LOWER id, single-row statement: FOR UPDATE if it is X, FOR KEY SHARE if it is Y
+-        S->>DB: lock the HIGHER id, separate single-row statement, same rule (never one multi-row statement)
++        S->>DB: lock the LOWER id, single-row statement: X FOR UPDATE WHERE user_id = requester, or Y FOR KEY SHARE WHERE user_id = requester OR system [OD-6]
++        S->>DB: lock the HIGHER id, separate single-row statement, same rule (never one multi-row statement). A 0-row result still takes its turn.
++        Note over S,DB: A system category or another user's category is never locked FOR UPDATE, and another user's category is never locked at all [OD-6]
+         S->>S: mandatory re-check under both locks, before any reassignment
+         alt X missing or not owned by the requester
+             S-->>C: domain error (code in D5)
+@@ -1362,9 +1407,9 @@
+ | Steps | What happens | Requirements | Decisions |
+ |---|---|---|---|
+ | 1–2 | User lock first | FR-CAT-03 | C-2 |
+-| 3–8 | Deletion without a replacement: locked in-use check | FR-CAT-03, 05 | D3 DP-15B; ADR-0018 item 1; N-8 (open) |
++| 3–8 | Deletion without a replacement: requester-scoped lock, locked in-use check | FR-CAT-02, 03, 05 | D3 DP-15B; ADR-0018 item 1; OD-6 |
+ | 10–11 | Same-category rejection before any category lock | FR-CAT-05 | C-3 step 1; T-CAT-10 |
+-| 12–14 | One statement per row, ascending id, deleted `FOR UPDATE`, replacement `FOR KEY SHARE` | FR-CAT-05 | C-3 step 2 (refines DP-15B); T-CAT-12 |
++| 12–14 | One requester-scoped statement per row, ascending id, deleted `FOR UPDATE`, replacement `FOR KEY SHARE` | FR-CAT-02, 05, SEC-AUTHZ-01 | C-3 step 2 (refines DP-15B) as clarified by OD-6; T-CAT-12, T-CAT-13 |
+ | 15–20 | Five-point re-check; domain errors; nothing modified | FR-CAT-02, 05 | C-3 step 3; ADR-0018 item 4; T-CAT-11 |
+ | 21–25 | Reassigners: entries, then budgets; budget conflict rolls back | FR-CAT-05, FR-BUD-02 | ADR-0018 items 2–4; C-3 step 4; D3 §11.3 |
+ | 27–29 | Delete and commit | FR-CAT-03, 05 | C-3 step 5; D3 §11.3 (d) |
+@@ -1395,11 +1440,11 @@
+         DB-->>E: zero rows for X
+         E->>DB: ROLLBACK, "category not found", never a raw foreign-key error
+     else Race 3: an edit that keeps category X (amount only) racing deletion of X (CD-2)
+-        E->>DB: user FOR KEY SHARE, no category lock, account FOR SHARE, UPDATE entry amount (row lock)
++        E->>DB: user FOR KEY SHARE, no category lock, account FOR SHARE, entry FOR UPDATE (last), re-check passes, UPDATE amount only [OD-1, OD-8]
+         D1->>DB: lock X FOR UPDATE, reassign UPDATE on that entry waits for its row lock
+         E->>DB: COMMIT
+         D1->>DB: re-evaluates the row (still X), sets Y, DELETE X, COMMIT
+-        Note over D1,E: Final state: the entry has the new amount and category Y. The reverse order gives the same result [OPEN: N-13 changed columns only].
++        Note over D1,E: Final state: new amount and category Y. In the reverse order the edit waits on its row lock, the re-check passes (category is not re-checked), and only amount is written. Same result.
+     end
+ ```
+ 
+@@ -1407,9 +1452,9 @@
+ |---|---|---|---|
+ | 1–6 | Mutual deletions: no deadlock, the loser fails its re-check | FR-CAT-05 | C-3 steps 2–3; T-CAT-7 (T-CAT-8 for chains) |
+ | 7–11 | Write setting the category being deleted: clean "category not found" | FR-CAT-05, FR-TXN-02, FR-BUD-02 | C-3 (writes setting a category); T-CAT-2, T-CAT-5 |
+-| 12–15 | Edit keeping the category: both succeed, entry reassigned | FR-CAT-05, FR-TXN-04 | C-3 (edits that keep their category); T-CAT-3, T-CAT-6; N-13 (open) |
++| 12–15 | Edit keeping the category: both succeed, entry reassigned | FR-CAT-05, FR-TXN-04 | C-3 (edits that keep their category); OD-1, OD-8; T-CAT-3, T-CAT-6, T-EDIT-3, T-UPD-2 |
+ 
+-Tests: T-CAT-1 to T-CAT-12; T-LOCK-2; evidence CD-1 to CD-7 (scope v0.7 §2.2a). U-3: re-run on the real schema in Phase 3.
++Tests: T-CAT-1 to T-CAT-13; T-LOCK-2; T-EDIT-3, T-EDIT-4; evidence CD-1 to CD-7 (scope v0.7 §2.2a) and the decision report. U-3: re-run on the real schema in Phase 3.
+ 
+ ---
+ 
+@@ -1473,111 +1518,174 @@
+ | ID | Requirements | Decisions shown | Tests referenced |
+ |---|---|---|---|
+ | SD-01 | NFR-API-04, NFR-OBS-01 to 03, SEC-AUTHZ-01, 02, SEC-DATA-03 | ADR-0005 r4–9, ADR-0006, 0009, 0016, 0020; D2 §4.3, §7.2 | — |
+-| SD-02 | FR-CUR-02, NFR-MNT-03, NFR-DEP-04; CR-2 (FR-CUR-05) | ADR-0005 r28, ADR-0011, 0012, 0018, 0022; MD-5 with R-1 | — |
+-| SD-03 | FR-AUTH-01, 02, PWD-01 to 07, SEC-AUTHZ-04; CR-2 (FR-AUTH-12) | ADR-0022 item 1; D3 DQ-02, 03, 04; MD-5 with R-3 | CR-2 acceptance criteria |
+-| SD-04 | FR-AUTH-03, SEC-AUTH-01, 04, 05 | ADR-0005 r25, ADR-0020 r9, ADR-0021 S1, ADR-0022; C-1 | ADR-0021 item 8 |
++| SD-02 | FR-CUR-02, NFR-MNT-03, NFR-DEP-04, NFR-REL-06, PWD-05, 08; CR-2 (FR-CUR-05) | ADR-0005 r28, ADR-0011, 0012, 0018, 0022; MD-5 with R-1; OD-9 (N-11) | — |
++| SD-03 | FR-AUTH-01, 02, PWD-01 to 07, SEC-AUTHZ-04; CR-2 (FR-AUTH-12) | ADR-0022 item 1; D3 DQ-02, 03, 04; MD-5 with R-3; OD-9 (N-1) | CR-2 acceptance criteria |
++| SD-04 | FR-AUTH-03, SEC-AUTH-01, 04, 05 | ADR-0005 r25, ADR-0020 r9, ADR-0021 S1, ADR-0022; C-1; OD-9 (N-2) | ADR-0021 item 8 |
+ | SD-05 | FR-AUTH-07, SEC-AUTH-03 | ADR-0005 r22, 24, 25; C-1; MD-1 | T-LOCK-6 (related) |
+-| SD-06 | FR-AUTH-04, SEC-AUTH-03 | ADR-0005 r10–18; D3 DP-07; C-1 | — |
++| SD-06 | FR-AUTH-04, SEC-AUTH-03 | ADR-0005 r10–18; D3 DP-07; C-1; OD-9 (N-12) | — |
+ | SD-07 | SEC-AUTH-03 | ADR-0005 r19–21, ADR-0021 item 4 | ADR-0021 C1–C6 |
+-| SD-08 | FR-AUTH-05 | ADR-0005 r3, 8, 23; D2 assumption 9 | — |
++| SD-08 | FR-AUTH-05 | ADR-0005 r3, 8, 23; D2 assumption 9; OD-9 (N-9) | — |
+ | SD-09 | FR-AUTH-02, 07; PWD-01 to 07 | ADR-0005 r24; D3 DP-08, DQ-06; C-1; MD-1; L-1 | MD-1 tests, T-LOCK-6 |
+-| SD-10 | FR-AUTH-09 (a)–(b), 11, SEC-AUTH-04, 06, 07 | ADR-0007, 0011, 0020 r11, 0022; D3 DP-08; MD-4; C-1 | — |
+-| SD-11 | FR-AUTH-09 (c), SEC-AUTH-04, 06 | ADR-0005 r24, ADR-0021 S2, ADR-0022; D3 §4.5, DP-08, DQ-06, DQ-09; C-1; MD-1 | MD-1 tests, T-LOCK-6 |
+-| SD-12 | FR-AUTH-08, SEC-DATA-07 | ADR-0017, ADR-0022 item 10; D3 §7.4, DP-15A; C-1; C-2; MD-1; L-1 | T-LOCK-1 to 7, T-DEL-1 |
+-| SD-13 | FR-TXN-01 to 03, 08, FR-ACC-05, 08 | ADR-0006, 0008, 0011, 0015, 0020; D3 DP-02, 03, 09; C-2; C-3; MD-2 | T-LOCK-1, 5, T-CAT-2, 9 |
+-| SD-14 | FR-TXN-04, FR-ACC-05, 08; CR-1 | as SD-13; MD-2 as corrected; C-3 | T-LOCK-1, T-CAT-1 to 3, CR-1 criteria |
+-| SD-15 | FR-TRF-01 to 04, 07 | ADR-0004, 0015; D3 DP-02, 09, 14; C-2 | T-LOCK-4 |
+-| SD-16 | FR-TRF-05, 07, FR-ACC-05 | ADR-0004; D3 DP-14; C-2; MD-2; MD-3 | T-LOCK-4, CR-1 criteria |
+-| SD-17 | FR-ACC-03, 05, 06 | D3 DP-09, §7.2, §11.1; C-2 | T-LOCK-3, T-DEL-3 |
+-| SD-18 | FR-CAT-02, 05, FR-BUD-02 | ADR-0018; D3 §11.3, DP-15B; C-2; C-3 | T-CAT-1 to 12, T-LOCK-2 |
++| SD-10 | FR-AUTH-09 (a)–(b), 11, SEC-AUTH-04, 06, 07 | ADR-0007, 0011, 0016 r7, 0020 r11, 0022; D3 DP-08; MD-4; C-1; OD-9 (N-3, N-10) | — |
++| SD-11 | FR-AUTH-09 (c), SEC-AUTH-04, 06 | ADR-0005 r24, ADR-0021 S2, ADR-0022; D3 §4.5, DP-08, DQ-06, DQ-09; C-1; MD-1; OD-9 (N-6) | MD-1 tests, T-LOCK-6 |
++| SD-12 | FR-AUTH-08, SEC-DATA-07 | ADR-0017, ADR-0022 item 10; D3 §7.4, DP-15A; C-1; C-2; MD-1; L-1; OD-9 (N-4) | T-LOCK-1 to 7, T-DEL-1 |
++| SD-13 | FR-TXN-01 to 03, 08, FR-ACC-05, 08 | ADR-0006, 0008, 0011, 0015, 0020; D3 DP-02, 03, 09; C-2; C-3; MD-2; OD-9 (N-4) | T-LOCK-1, 5, T-CAT-2, 9, T-ACC-DEL-1 |
++| SD-14 | FR-TXN-04, FR-ACC-05, 08; CR-1 | as SD-13; MD-2 as corrected; C-3; OD-1, OD-2, OD-3, OD-8 | T-LOCK-1, T-CAT-1 to 3, T-EDIT-1 to 9, T-UPD-1, 2, CR-1 criteria |
++| SD-15 | FR-TRF-01 to 04, 07 | ADR-0004, 0015; D3 DP-02, 09, 14; C-2; OD-5 | T-LOCK-4, T-TRF-L1, L2 |
++| SD-16 | FR-TRF-02, 05, 07, FR-ACC-05 | ADR-0004; D3 DP-14; C-2; MD-2; MD-3; OD-4, OD-5 | T-LOCK-4, T-TRF-E1 to E4, T-TRF-L1, CR-1 criteria |
++| SD-17 | FR-ACC-03, 05, 06 | D3 DP-09, §7.2, §11.1; C-2; OD-7 (proposed DP-16) | T-LOCK-3, T-DEL-3, T-ACC-DEL-1, T-EDIT-5 |
++| SD-18 | FR-CAT-02, 05, FR-BUD-02 | ADR-0018; D3 §11.3, DP-15B; C-2; C-3; OD-1, OD-6, OD-8 | T-CAT-1 to 13, T-LOCK-2, T-EDIT-3, 4, T-UPD-2 |
+ | SD-19 | FR-REP-00, 04 to 06, FR-BUD-04, 05 | ADR-0003, 0010, 0011; D2 assumption 8; D3 §5.2, §5.3 | T-AGG-1, 2 |
+ 
+-This matches the scope v0.7 §5 table. Additional references shown in a diagram (for example L-1 in SD-09 and SD-12) come from scope v0.7 sections 2.1 to 2.8.
++The requirement and decision columns contain every entry of the scope v0.7 §5 table. Additional references come from scope v0.7 sections 2.1 to 2.8 (for example L-1) and from the owner decisions OD-1 to OD-9 (section 6.1). New test IDs (T-EDIT, T-TRF-E, T-TRF-L, T-ACC-DEL, T-CAT-13, T-UPD) are defined in section 6.4 and are inputs to D8.
+ 
+ ---
+ 
+-## 6. Unresolved items and newly found inconsistencies (for review)
++## 6. Decisions, proposed document changes and open items
+ 
+-No approved document or ADR has been changed. The items below are recorded for the owner's review.
++No approved document or ADR has been changed, and no ADR has been created. D4 v0.1 is kept unchanged in `04-runtime-scenarios.md`.
+ 
+-### 6.1 Newly found while drawing (N-items)
++### 6.1 Owner decisions applied in v0.2 (approved 2026-12-13)
+ 
+-| ID | Diagram | Finding | What the diagram shows | Suggested owner |
+-|---|---|---|---|---|
+-| N-1 | SD-03 | MD-1 covers password change, reset completion and account deletion, but no approved document places Argon2id hashing in **registration** relative to the transaction. | Hashing before the first SQL statement, so no transaction is open. Marked `OPEN`. | Owner; ADR-0020 extension (scope §3) |
+-| N-2 | SD-04 | ADR-0005 r25 (b) and ADR-0020 r9 (f) say "roll back and return 401" when the stored hash changed between verification and the lock. Neither says whether this counts as a failed attempt for S1. | 401 with no increment, as written. Marked `OPEN`. | Owner; ADR-0021 |
+-| N-3 | SD-10 | ADR-0011 lists "create the token, then send". It does not say (a) what the task does if the user no longer exists, or (b) that the token transaction commits **before** sending. | (a) Roll back, no token, no email. (b) Commit, then send. Both marked `OPEN`. | Owner; ADR-0011 clarification (already planned, scope §3) |
+-| N-4 | SD-12b, SD-13 | A write whose user-row lock returns zero rows (the user was deleted while it waited) "fails cleanly" (T-LOCK-1), but its response is not defined. | "error", no code. | D5 |
+-| N-5 | SD-14, SD-16 | The edit flows read the existing entry or transfer **without a lock** before taking category and account locks (C-1 puts row locks last). Two concurrent edits of the same row are last-writer-wins, and a concurrent move could change the account after the unlocked read, so the "resulting account" checked may be stale. The scope does not address this. | Unlocked read, then locks, then a user-scoped `UPDATE`. Marked `OPEN`. | Owner (possible fix: re-read the row under its own lock after the account lock and re-check, or accept) |
+-| N-6 | SD-11 | A request rejected by schema validation (422, D2 §7.2 step 3) never reaches the rate-limit check, so it increments nothing. This follows from the step order but is not stated in D3 §4.5. | 422 with no counter involved. | Owner confirmation |
+-| N-7 | SD-15, SD-16 | C-3 requires **one lock statement per row** because PostgreSQL does not guarantee the lock order inside one multi-row statement. DP-09 ("transfers lock accounts in `id` order") does not say the same for the two account locks. | Two separate statements, ascending id. | Owner; same reasoning as C-3 step 2 |
+-| N-8 | SD-17b, SD-18a | (a) Account deletion has no explicit account lock in any approved document; the `DELETE` takes its own row lock. (b) C-3 step 2 writes the deleted-category lock as `SELECT … WHERE id = :id FOR UPDATE`. If that statement is not also filtered by the requester, a request naming a system category or another user's category would lock it `FOR UPDATE`, which conflicts with "system categories are never locked `FOR UPDATE`" (C-3) and with user-scoped SQL (D2 §7.2 step 5, ADR-0006). | (a) No explicit lock. (b) The `FOR UPDATE` statement is filtered by `id` **and** the requester. The re-check still runs. Marked `OPEN`. | Owner confirmation |
+-| N-9 | SD-08 | Sign-out with an unknown token (and whether a used or expired token still revokes its family) is not defined. ADR-0005 r23 says only "locks the presented token's family and marks it revoked". | Unknown token: nothing changed, response undefined. Known token: family revoked. | D5 (with D2 assumption 9) |
+-| N-10 | SD-10 | MD-4 lists "schedule the background task" (step 5) before "commit" (step 6). ADR-0016 r7 says the **router** schedules the task after the service call, so after the helper commit. The task runs only after the response, so both orders behave the same. | Router schedules after the service returns (ADR-0016). | Owner confirmation; wording only |
+-| N-11 | SD-02 | No approved document says whether startup checks database connectivity or the schema version, or when the PWD-05 blocklist file is loaded and validated. | Engine and pool created; no database check shown. | D6, D7 |
+-| N-12 | SD-06 | ADR-0005 r15 does not cover a family row that disappears between the token lookup and the family lock (user deleted). | 401, matching ADR-0021 item 4 (iv). | Owner confirmation |
+-| N-13 | SD-14, SD-18b | The CD-2 evidence (edit keeping its category racing a deletion) holds only if the edit's `UPDATE` writes **changed columns only**. An `UPDATE` that rewrites `category_id` with its old value would hit the deleted category and fail with a raw foreign-key error. | "changed columns only". | D6 (persistence rules), Phase 3 test under U-3 |
++The investigation, evidence and alternatives are in `04-runtime-scenarios-v0.2-decision-report.md`. The owner approved all nine decisions of its section 4, with the clarifications marked "Owner clarification".
++
++| ID | v0.1 item | Decision | Diagrams |
++|---|---|---|---|
++| OD-1 | N-5 | Transaction edits keep the C-1 order (user, category if the request sets one, resulting account) and then lock the existing row `FOR UPDATE` **last** and refresh it. **Owner clarification:** if `account_id` is absent from the request, the locked row's account must equal the account from the initial read; if `kind` is absent, the locked row's kind must equal the kind from the initial read; a field the request supplies may intentionally replace the current value and is not compared. A concurrent change to a validation field the request did not supply gives 409 with nothing written. The resulting currency must equal the resulting account's. The category is not a re-checked field, because a concurrent reassignment keeps the type. | SD-14, SD-18b |
++| OD-2 | N-5 | Two concurrent edits of the same field: last writer wins in v1.0. **Owner clarification:** optimistic concurrency with ETag / `If-Match` is kept as a possible future improvement for D5. | SD-14 |
++| OD-3 | N-5 | A failed re-check returns 409 (code in D5) with nothing written. No automatic retry inside the server. | SD-14 |
++| OD-4 | N-5 | Transfer edits lock the transfer header `FOR UPDATE` after both accounts. They then write header, out leg, in leg, in that order, and each statement must affect exactly one row. | SD-16 |
++| OD-5 | N-7 | Transfer create and edit lock the two accounts with separate single-row `FOR SHARE` statements in ascending `id` order. | SD-15, SD-16 |
++| OD-6 | N-8 (a) | Category deletion: the deleted category is locked with `WHERE id = :x AND user_id = :requester FOR UPDATE`, the replacement with `WHERE id = :y AND (user_id = :requester OR user_id IS NULL) FOR KEY SHARE`. The order, one statement per row and the five-point re-check are unchanged. | SD-18a |
++| OD-7 | N-8 (b) | Account deletion locks the account `FOR UPDATE` (requester-scoped) after the user lock and before the in-use check. Proposed as D3 DP-16. | SD-17b |
++| OD-8 | N-13 | Changed-columns-only updates: PATCH semantics (`exclude_unset`); a field present in the request counts as set; the row is re-read under its lock with `populate_existing`; writes through the ORM unit of work or a Core `update()` built from the same changes; `session.merge` and full-row writes forbidden. Enforced by a SQL-capture test and the concurrency tests. | SD-14, SD-18b |
++| OD-9 | N-1 to N-4, N-6, N-9 to N-12 | See the table below. **Owner clarification for N-11:** D6 states that liveness does not require PostgreSQL, while readiness reflects database availability; the breached-password list must be loaded and validated at startup. | SD-02, 03, 04, 06, 08, 10, 11, 12b, 13 |
++
++| Item | Decision (OD-9) |
++|---|---|
++| N-1 | Registration hashes the password before its first SQL statement; no uniqueness pre-check (the unique index gives 409). |
++| N-2 | A sign-in whose hash changed between verification and the `FOR SHARE` lock returns the generic 401 and is **not** counted by S1. |
++| N-3 | The reset task rolls back and ends if the user is gone (safe log event: request ID and reason only). It commits the token **before** sending. |
++| N-4 | A write whose user-row lock returns 0 rows returns 401, the same body as `current_user` finding no user. |
++| N-6 | The reset-completion schema checks only shape; schema rejections are not counted. The password policy runs in the service, so a policy failure is counted (D3 §4.5 rule (d)). |
++| N-9 | Sign-out returns the same success response for every presented token. If the token row exists in any state, its family is locked and revoked. |
++| N-10 | Follow ADR-0016 r7: the router schedules the reset task after the service commit. MD-4 steps 5 and 6 are not an execution order. |
++| N-11 | No database connection is required at startup; liveness does not require PostgreSQL; readiness reflects database availability. The PWD-05 list is loaded and validated at startup, otherwise startup fails. |
++| N-12 | A family row that disappears between the token lookup and the family lock gives 401, nothing written. |
++
++### 6.2 Proposed changes to approved documents (for owner approval; not applied)
++
++| Document | Section | Proposed change | Source |
++|---|---|---|---|
++| D4 scope v0.7 | §2.1 C-1, lock order step 3(c) | "An edit locks the existing row `FOR UPDATE` last, re-reads it and re-checks the fields its validation used. A transfer edit locks the header before its legs and writes header, out leg, in leg. Multi-row account locks use one statement per row in ascending `id`." | OD-1, OD-4, OD-5 |
++| D4 scope v0.7 | §2.2a C-3 step 2 | Add the requester-scoped predicates of OD-6. | OD-6 |
++| D4 scope v0.7 | §2.4 MD-2 (locks), §2.5 MD-3 | Add the row lock and re-check (MD-2); the header lock and fixed write order (MD-3). | OD-1, OD-4 |
++| D4 scope v0.7 | §2.6 MD-4 | Note that steps 5 and 6 are not an execution order; the router schedules after the commit (ADR-0016 r7). | OD-9 (N-10) |
++| D3 v0.7 | DP-09, §11.2 | Edits lock the resulting account, then the row last with a re-check; transfers lock the header after the accounts; each account locked by its own statement in ascending `id`. | OD-1, OD-4, OD-5 |
++| D3 v0.7 | New **DP-16**; §7.2, §11.2 | Account deletion locks the account `FOR UPDATE` before its in-use check; the `NO ACTION` foreign keys stay as backstop (T-DEL-3). | OD-7 |
++| D3 v0.7 | DP-15B, §11.3 | Requester-scoped lock statements and the other C-3 refinements (already identified in scope v0.7 §3). | OD-6 |
++| D2 v0.6 | §6 `core.config` row | Startup validation also covers the PWD-05 blocklist file (present, versioned, not empty). | OD-9 (N-11) |
++| D2 v0.6 | §7.2 health endpoint paragraph | Liveness does not require PostgreSQL; readiness reflects database availability (details in D6 and D7). | OD-9 (N-11) |
++| Future ADR work (none created) | Lock-order ADR or ADR-0005 amendment | Global lock order including OD-1, OD-4, OD-5, OD-7; ADR-0005 r15 clarification for N-12; r25 clarification for N-2. | OD-1, 4, 5, 7, 9 |
++| Future ADR work | ADR-0020 extension | Credential work outside transactions (MD-1) generalised to "no Argon2id while a transaction is open" (N-1); conflict without automatic retry (OD-3). | OD-3, OD-9 |
++| Future ADR work | ADR-0018 clarification | Same-category rejection, requester-scoped per-row locks in ascending `id`, the five-point re-check. | C-3, OD-6 |
++| Future ADR work | ADR-0011 clarification | Reset-request check/increment order (MD-4), task user lock (C-1), user-gone handling and commit-before-send (N-3), scheduling after the commit (N-10), startup validation of mapping, fallback (MD-5) and blocklist (N-11). | OD-9 |
++| Future ADR work | ADR-0022 extension | `reset_complete_ip` scope (D3 F-06, unchanged). | D3 F-06 |
++| SRS v0.3 | FR-ACC-05, FR-ACC-08, FR-AUTH-01, proposed FR-AUTH-12, FR-CUR-05 | CR-1 and CR-2 (scope v0.7 §4), unchanged and not applied. | Scope v0.7 |
+ 
+-### 6.2 Existing open items shown in the diagrams (not new)
++### 6.3 Open items and who decides them
+ 
+-| ID | Where it appears | Owner |
++| Owner | Open item | Where shown |
+ |---|---|---|
+-| U-2: deadlock (40P01) error code and retry policy | SD-01 | D5, D6 |
+-| U-3: re-run T-LOCK and T-CAT on the real schema | SD-12, SD-18 | Phase 3 (via D8) |
+-| D2 assumption 9: sign-out credential | SD-08 | D5 |
+-| D2 Q-02: transfer legs in the API | SD-15 | D5 |
+-| D3 F-04: aggregate error code | SD-19 | D5, D6 |
+-| D3 F-05: D2 §4.3 Money range versus aggregates | SD-19 | Owner (D2 change) |
+-| D3 F-06: ADR-0022 extension for the IP scope | SD-11 | ADR work |
+-| D3 F-08: client IP source, IPv6 grouping, limit values | SD-11 | D6, D7 |
+-| CR-1, CR-2: SRS change requests, not applied | SD-02, SD-03, SD-14, SD-16 | Owner (SRS) |
+-| ADR work identified in scope v0.7 §3 (ADR-0005 r22 and r24, ADR-0020 extension, lock-order ADR, ADR-0018 and ADR-0011 clarifications) | SD-04, 05, 09 to 12, 18 | Owner (ADRs not created) |
+-| Error codes and statuses written "code in D5" | All | D5 |
++| **D5** | Every status and error code written "code in D5", including: the 409 concurrent-modification code (OD-3); confirmation of 401 for a deleted user (N-4); the sign-out success status (N-9); the error for naming a system category or another user's category in a deletion (OD-6) | All diagrams |
++| **D5** | Sign-out credential: refresh token only, or also an access token (D2 assumption 9) | SD-08 |
++| **D5** | Optional ETag / `If-Match` optimistic concurrency (owner clarification to OD-2) | SD-14, SD-16 |
++| **D5** | Reset-completion schema content: shape only, policy in the service (N-6) | SD-11 |
++| **D5** | Suggestion endpoint path, schema and module; registration response | SD-03 |
++| **D5** | Transfer legs in API responses (D2 Q-02) | SD-15 |
++| **D5, D6** | Deadlock (40P01) error code and retry policy (scope U-2) | SD-01 |
++| **D5, D6** | Aggregate-range error code (D3 F-04) | SD-19 |
++| **D6** | Persistence rules and review checklist for changed-columns-only updates (OD-8) | SD-14, SD-18b |
++| **D6** | Liveness without PostgreSQL, readiness with database availability; startup validation of the blocklist (owner clarification to OD-9) | SD-02 |
++| **D6, D7** | Client IP through trusted proxies, IPv6 grouping, limit values (D3 F-08); health and readiness mechanism | SD-02, SD-11 |
++| **D6** | Country-mapping edge cases (D3 F-02) | SD-03 |
++| **D8** | Every test in section 6.4 plus T-LOCK-1 to 7, T-CAT-1 to 12, MD-1 tests, T-AGG-1, 2, T-DEL-1 to 4 | All lock diagrams |
++| **Phase 3** | Re-run every concurrency test on the real D3 schema (scope U-3); system category UUIDs (D3 F-03) | SD-12 to SD-18 |
++| **Owner (D2 change)** | D2 §4.3 Money range versus aggregate outputs (D3 F-05) | SD-19 |
++| **Future ADR work** | Items listed in section 6.2 | — |
+ 
+-### 6.3 Known wording differences between approved documents and the approved scope
++### 6.4 New tests from the v0.2 decisions (inputs to D8)
+ 
+-The diagrams follow scope v0.7 where it refines an earlier document, as its impact table (§3) already records. In particular:
++All run against real PostgreSQL with separate connections and forced interleavings, except T-UPD-1.
++
++| ID | Test |
++|---|---|
++| T-EDIT-1 | Edit that does not supply `account_id` (amount only) racing a committed move of the same entry, with and without a later archive of the destination: 409, entry unchanged (validation-field conflict on the account). |
++| T-EDIT-2 | Edit that supplies `category_id` but not `kind`, racing a committed kind change: 409, never a raw foreign-key error (validation-field conflict on the kind). |
++| T-EDIT-3 | Edit keeping its category racing a category deletion, both orders: both succeed; the entry is reassigned and keeps the edited amount. |
++| T-EDIT-4 | Edit whose request names the category being deleted: "category not found", no deadlock. |
++| T-EDIT-5 | Move racing deletion of the source account, both orders: no deadlock; 409 or success. |
++| T-EDIT-6 | Concurrent edits of **non-validation** fields (amount, date, description, notes) and of the category: different fields all persist; the same field is last-writer-wins; no error. |
++| T-EDIT-7 | Edit racing delete of the same entry: 404, nothing written. |
++| T-EDIT-8 | Edit that **supplies** `account_id` racing a committed move of the same entry: succeeds; the requested account wins after its lock and validation (intentional overwrite). The same for a supplied `kind` with a matching category racing a kind change. |
++| T-EDIT-9 | Edit that supplies `kind` and `category_id` but not `account_id`, racing a committed move: 409 (a supplied field does not exempt the fields the request did not supply). |
++| T-TRF-E1 | Two concurrent transfer edits: header and both legs end with one edit's values. |
++| T-TRF-E2 | Transfer edit racing transfer delete: 404, no silent success. |
++| T-TRF-E3 | Transfer edit racing an archive of either account: archived-account error when the archive commits first. |
++| T-TRF-E4 | Statement log: header lock before legs; legs written out then in; each `UPDATE` affects one row. |
++| T-TRF-L1 | Statement log: two single-row account lock statements in ascending `id`, for both directions (as T-CAT-12). |
++| T-TRF-L2 | Stress: transfers in both directions mixed with archive and unarchive: no deadlock. |
++| T-CAT-13 | Deletion naming a system category, and one naming another user's category: error, and a second connection can lock that row `NOWAIT` during the request. |
++| T-ACC-DEL-1 | Account deletion racing a transaction create, a transfer create and a move-in, both orders: 409 or success, never a raw constraint error or a deadlock. |
++| T-UPD-1 | Unit test per update use case: captured SQL `SET` list equals the request's changed columns. |
++| T-UPD-2 | T-CAT-3, T-CAT-6 and T-EDIT-3 with the production persistence code. |
++
++### 6.5 Known wording differences between approved documents and the approved scope
++
++The diagrams follow scope v0.7 and the owner decisions where they refine an earlier document. Section 6.2 lists the proposed changes. In particular:
+ - D3 §11.4 and DP-08 describe the reset-token read as `FOR UPDATE` by hash in one transaction; SD-11 follows C-1 (unlocked lookup, then user, then token).
+ - D2 §7.4 describes password change and reset as one transaction and the reset-completion subject as unresolved; SD-09 and SD-11 follow MD-1 and D3 §4.5.
+ - ADR-0005 r22 orders only user and family locks; the diagrams follow C-1.
+-- D3 §11.3 locks only the deleted category; SD-18 follows C-3.
++- D3 §11.3 locks only the deleted category; SD-18 follows C-3 with OD-6.
++- D3 DP-09 does not mention the row lock or one statement per account; SD-14 to SD-16 follow OD-1, OD-4 and OD-5.
++- D3 has no lock rule for account deletion; SD-17b follows OD-7.
+ 
+ ---
+ 
+ ## 7. Mermaid validation
+ 
+-**Tool:** `@mermaid-js/mermaid-cli` 11 (`mmdc`), run in the drafting container on 2026-12-13. Each Mermaid block was extracted from this file and rendered on its own to PNG and SVG.
++**Tool:** `@mermaid-js/mermaid-cli` 11 (`mmdc`), run in the drafting container on 2026-12-13 for v0.2 (re-run in full after the OD-1 clarification). Every Mermaid block was extracted from this file and rendered on its own to SVG; changed blocks were also rendered to PNG.
+ 
+ **Checks:**
+ 1. **Syntax:** every block parsed and rendered without error.
+-2. **Step numbers:** the number of `autonumber` labels in each rendered SVG was compared with the step numbers used in the traceability table under that block. All match.
+-3. **Visual review:** renders were inspected for layout, nesting of `alt` and `rect` blocks, and label legibility (SD-11, SD-14 and SD-18a in detail).
++2. **Step numbers:** the number of `autonumber` labels in each rendered SVG was compared with the step numbers used in the traceability table under that block. All match. Table step numbers are generated from markers in the diagram source, so a renumbered diagram cannot leave a stale table.
++3. **Visual review:** SD-14 and SD-17b (the most changed blocks) were inspected for layout, nesting and legibility, including the multi-line OD-1 note in SD-14.
+ 
+-| Block | Messages (numbered steps) | Syntax | Table step numbers versus render |
+-|---|---|---|---|
+-| SD-01 | 34 | Parsed and rendered | 34 of 34 match |
+-| SD-02 | 21 | Parsed and rendered | 21 of 21 match |
+-| SD-03 | 27 | Parsed and rendered | 27 of 27 match |
+-| SD-04 | 25 | Parsed and rendered | 25 of 25 match |
+-| SD-05 | 19 | Parsed and rendered | 19 of 19 match |
+-| SD-06 | 20 | Parsed and rendered | 20 of 20 match |
+-| SD-07a | 19 | Parsed and rendered | 19 of 19 match |
+-| SD-07b | 11 | Parsed and rendered | 11 of 11 match |
+-| SD-08 | 9 | Parsed and rendered | 9 of 9 match |
+-| SD-09 | 22 | Parsed and rendered | 22 of 22 match |
+-| SD-10 | 20 | Parsed and rendered | 20 of 20 match |
+-| SD-11 | 30 | Parsed and rendered | 30 of 30 match |
+-| SD-12a | 19 | Parsed and rendered | 19 of 19 match |
+-| SD-12b | 12 | Parsed and rendered | 12 of 12 match |
+-| SD-13 | 26 | Parsed and rendered | 26 of 26 match |
+-| SD-14 | 22 | Parsed and rendered | 22 of 22 match |
+-| SD-15 | 14 | Parsed and rendered | 14 of 14 match |
+-| SD-16 | 17 | Parsed and rendered | 17 of 17 match |
+-| SD-17a | 16 | Parsed and rendered | 16 of 16 match |
+-| SD-17b | 14 | Parsed and rendered | 14 of 14 match |
+-| SD-18a | 29 | Parsed and rendered | 29 of 29 match |
+-| SD-18b | 15 | Parsed and rendered | 15 of 15 match |
+-| SD-19 | 17 | Parsed and rendered | 17 of 17 match |
++| Block | Changed in v0.2 | Messages (numbered steps) | Syntax | Table step numbers versus render |
++|---|---|---|---|---|
++| SD-01 | no | 34 | Parsed and rendered | 34 of 34 match |
++| SD-02 | yes | 22 | Parsed and rendered | 22 of 22 match |
++| SD-03 | yes | 27 | Parsed and rendered | 27 of 27 match |
++| SD-04 | yes | 25 | Parsed and rendered | 25 of 25 match |
++| SD-05 | no | 19 | Parsed and rendered | 19 of 19 match |
++| SD-06 | yes | 20 | Parsed and rendered | 20 of 20 match |
++| SD-07a | no | 19 | Parsed and rendered | 19 of 19 match |
++| SD-07b | no | 11 | Parsed and rendered | 11 of 11 match |
++| SD-08 | yes | 9 | Parsed and rendered | 9 of 9 match |
++| SD-09 | no | 22 | Parsed and rendered | 22 of 22 match |
++| SD-10 | yes | 20 | Parsed and rendered | 20 of 20 match |
++| SD-11 | yes | 30 | Parsed and rendered | 30 of 30 match |
++| SD-12a | no | 19 | Parsed and rendered | 19 of 19 match |
++| SD-12b | yes | 12 | Parsed and rendered | 12 of 12 match |
++| SD-13 | yes | 26 | Parsed and rendered | 26 of 26 match |
++| SD-14 | yes | 27 | Parsed and rendered | 27 of 27 match |
++| SD-15 | yes | 14 | Parsed and rendered | 14 of 14 match |
++| SD-16 | yes | 23 | Parsed and rendered | 23 of 23 match |
++| SD-17a | no | 16 | Parsed and rendered | 16 of 16 match |
++| SD-17b | yes | 12 | Parsed and rendered | 12 of 12 match |
++| SD-18a | yes | 29 | Parsed and rendered | 29 of 29 match |
++| SD-18b | yes | 15 | Parsed and rendered | 15 of 15 match |
++| SD-19 | no | 17 | Parsed and rendered | 17 of 17 match |
+ 
+ **Result: 23 of 23 blocks valid, covering all 19 diagrams.**
+ 
+@@ -1587,4 +1695,5 @@
+ 
+ | Version | Date | Change |
+ |---|---|---|
+-| 0.1 | 2026-12-13 | First version: SD-01 to SD-19 drawn from the approved scope v0.7, with traceability tables, the open items N-1 to N-13 and the Mermaid validation record. Awaiting owner review. |
++| 0.1 | 2026-12-13 | First version: SD-01 to SD-19 drawn from the approved scope v0.7, with traceability tables, the open items N-1 to N-13 and the Mermaid validation record. Kept unchanged in `04-runtime-scenarios.md`. |
++| 0.2 | 2026-12-13 | Applies the owner decisions OD-1 to OD-9 on N-1 to N-13 (decision report `04-runtime-scenarios-v0.2-decision-report.md`), with the owner's clarification of OD-1 (validation-field conflicts versus explicit overwrites, SD-14; T-EDIT-1, 2, 6 corrected; T-EDIT-8, 9 added). Changed diagrams: SD-02, 03, 04, 06, 08, 10, 11, 12b, 13, 14, 15, 16, 17b, 18a, 18b. Section 6 rewritten: decisions applied, proposed changes to approved documents, open items assigned to D5, D6, D7, D8, Phase 3, the owner or future ADR work, and new tests. All Mermaid blocks re-validated. Full diff: `diffs/04-runtime-scenarios-v0.1-to-v0.2.diff`. Approved by the owner on 2026-12-13 after the final independent review. |

@@ -1,0 +1,71 @@
+--- 04-runtime-scenarios-scope-v0.6.md	2026-12-13 19:52:16.882362000 +0000
++++ 04-runtime-scenarios-scope-v0.7.md	2026-12-13 19:54:36.900448679 +0000
+@@ -1,10 +1,10 @@
+-# D4 scope proposal: runtime scenarios (sequence diagrams), v0.6 draft
++# D4 scope proposal: runtime scenarios (sequence diagrams), v0.7 draft
+ 
+ | Field | Value |
+ |---|---|
+ | Document | Scope proposal for D4, revised with the owner's decisions on v0.3 (R-1 to R-3, the MD-2 correction) and a category-deletion concurrency review. It contains no diagrams. |
+ | Phase | 2: System Architecture, deliverable D4 |
+-| Version | 0.6 (draft; v0.1 to v0.5 are kept unchanged) |
++| Version | 0.7 (draft; v0.1 to v0.6 are kept unchanged) |
+ | Status | **Proposal.** The decisions below reflect the owner's direction of 2026-12-13, including the decisions on v0.3, and await the owner's formal approval of this draft. The owner's direction on C-3 (approve with clarifications) is applied in v0.5. Nothing is formally approved, no approved document or ADR is changed, and no ADR is created. |
+ | Date | 2026-12-13 |
+ | Baseline | SRS v0.3; D1 v0.2; D2 v0.6; D3 v0.7; ADR-0000 to ADR-0022 |
+@@ -154,7 +154,7 @@
+ | T-CAT-7 | **Two deletions naming each other as replacement**: no deadlock; one succeeds, and the other fails its replacement re-check. |
+ | T-CAT-8 | **Chained deletions** (X → Y and Y → Z): no deadlock; the outcome is one of the two orderings, never a raw foreign-key error. |
+ | T-CAT-9 | Two writes by the same user referencing the same category run concurrently, as T-LOCK-5. |
+-| T-CAT-10 | A deletion whose replacement ID equals the deleted category's ID is rejected with the domain error. No lock is taken and no entry, budget or category changes. |
++| T-CAT-10 | A deletion whose replacement ID equals the deleted category's ID is rejected with the domain error. No category lock is taken and no entry, budget or category changes. |
+ | T-CAT-11 | Each re-check failure, forced by a concurrent change between the request and the locks, returns its domain error with **no** ledger entry or budget modified: the deleted category is gone or belongs to someone else; the replacement is gone; the replacement belongs to another user; the types differ. |
+ | T-CAT-12 | The locks are taken by separate statements in ascending ID order, whichever of the two categories has the lower ID. This is checked with a test hook or statement log; correctness must not depend on a single multi-row lock statement. |
+ 
+@@ -369,18 +369,25 @@
+ 
+ ---
+ 
+-## 7. Changes from v0.5
++## 7. Changes from v0.6
++
++1. **Section 2.2a, T-CAT-10:** "No lock is taken" now reads "No category lock is taken", to match step 1.
++2. **Section 7b (formerly 7a), historical change description:** "same-category rejection before any lock" now reads "same-category rejection before any category lock".
++
++Nothing else changed. The changelog headings were relettered (7a → 7b, 7b → 7c, 7c → 7d) to make room for this entry.
++
++## 7a. Changes from v0.5 (kept from v0.6)
+ 
+ 1. **Section 2.2a, step 1:** the same-category rejection now happens explicitly **before any category lock is acquired**, after the user row `FOR KEY SHARE` lock that C-2 requires first. The global lock order is unchanged.
+ 2. **Section 3, C-3 impact row:** the test reference now reads T-CAT-1 to T-CAT-12.
+ 
+ Nothing else changed.
+ 
+-## 7a. Changes from v0.4 (kept from v0.5)
++## 7b. Changes from v0.4 (kept from v0.5)
+ 
+ 1. **Status:** the owner's C-3 direction (approve with clarifications) recorded in the header and the decision table. Nothing is marked formally approved.
+ 2. **C-3 wording (2.2a):** category deletion is now five explicit steps:
+-   - same-category rejection before any lock;
++   - same-category rejection before any category lock;
+    - individual per-row locking statements in ascending category ID order, each with its own mode, never one multi-row statement;
+    - the mandatory five-point re-check after both locks and before any reassignment, with a domain error and no modification on failure;
+    - reassignment;
+@@ -390,7 +397,7 @@
+ 5. **Section 6:** U-1 closed. U-2 is explicitly deferred to D5 and D6. U-3 is assigned to Phase 3 integration testing.
+ 6. **Unchanged:** the C-3 design, the race evidence (CD-1 to CD-7), T-CAT-1 to T-CAT-9, the global lock order, and every other decision.
+ 
+-## 7b. Changes from v0.3 (kept from v0.4)
++## 7c. Changes from v0.3 (kept from v0.4)
+ 
+ 1. **Status.** R-1 to R-3 recorded as answered. C-3 added as a new finding with no owner direction yet. Nothing is marked formally approved.
+ 2. **Global lock order (2.1).** The financial level is split into categories (ascending `id`), then accounts (ascending `id`), then existing rows. Category locks always come before account and row locks. Three rows were added to the lock-mode table: category deletion, writes that set a category, and edits that keep their category.
+@@ -408,7 +415,7 @@
+ 9. **Traceability (5).** SD-02, SD-03, SD-13, SD-14 and SD-18 updated.
+ 10. **Section 6** replaced: R-1 to R-3 status, and unresolved issues U-1 to U-3.
+ 
+-## 7c. Changes from v0.2 (kept from v0.3)
++## 7d. Changes from v0.2 (kept from v0.3)
+ 
+ 1. **Status:** decisions marked "owner direction, wording pending approval". Nothing is marked formally approved.
+ 2. **C-1:** added a lock-mode table separate from the lock order (sign-in `FOR SHARE`; credential changes and deletion `FOR UPDATE`; ordinary writes and reset-token issuance `FOR KEY SHARE`; refresh and sign-out no user lock). Added "only the locks an operation needs", the three-level order (user → auth rows → financial rows), and the background-task user lock.
