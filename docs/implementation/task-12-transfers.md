@@ -33,7 +33,7 @@
 
 ## Tests added
 
-- `tests/api/transfers/test_transfers.py` (24 cases): header and two legs with balances, legs hidden from transactions; refusals (same account, currency, missing, foreign, archived, future) with nothing written; shape errors; account locks in ID order with request order reversed; list filters and sorts; header and both legs updated, lock order and statement order; description-only edit still touches the legs; empty edit; edit refusals, including changing an account; archived account on edit and delete with cascade; a missing leg is a generic 500 with nothing written; isolation and anonymous requests.
+- `tests/api/transfers/test_transfers.py` (22 cases): header and two legs with balances, legs hidden from transactions; refusals (same account, currency, missing, foreign, archived, future) with nothing written; shape errors; account locks in ID order with request order reversed; list filters and sorts; header and both legs updated, lock order and statement order; description-only edit still touches the legs; empty edit; edit refusals, including changing an account; archived account on edit and delete with cascade; a missing leg is a generic 500 with nothing written; isolation and anonymous requests.
 
 ## Self-audit findings
 
