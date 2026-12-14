@@ -29,6 +29,7 @@ from app.core.logging import configure_logging
 from app.core.rate_limit import RateLimiter
 from app.core.security import KeyRing, make_password_hasher
 from app.ledger import service as ledger
+from app.transactions.router import router as transactions_router
 
 
 @asynccontextmanager
@@ -74,4 +75,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(users_router)
     app.include_router(accounts_router)
     app.include_router(categories_router)
+    app.include_router(transactions_router)
     return app

@@ -35,17 +35,23 @@ def add(
 
 
 def get(
-    session: Session, user_id: uuid.UUID, account_id: uuid.UUID, *, for_update: bool = False
+    session: Session,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
+    *,
+    for_update: bool = False,
+    for_share: bool = False,
 ) -> Account | None:
-    """`for_update`: the account `FOR UPDATE` (ADR-0024 item 7). Always re-reads the row, since
-    Core updates bypass the identity map (ADR-0027 item 3)."""
+    """`for_update`: the account `FOR UPDATE` (ADR-0024 item 7); `for_share`: `FOR SHARE` for an
+    entry or transfer write (item 6). Always re-reads the row, since Core updates bypass the
+    identity map (ADR-0027 item 3)."""
     statement = (
         select(Account)
         .where(Account.id == account_id, Account.user_id == user_id)
         .execution_options(populate_existing=True)
     )
-    if for_update:
-        statement = statement.with_for_update()
+    if for_update or for_share:
+        statement = statement.with_for_update(read=for_share)
     return session.scalars(statement).one_or_none()
 
 
