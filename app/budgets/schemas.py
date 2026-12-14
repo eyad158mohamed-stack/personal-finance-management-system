@@ -65,3 +65,15 @@ class Progress(BaseModel):
     remaining: Decimal
     percentage_used: str
     status: BudgetStatus
+
+
+class BudgetCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_month: Month
+    target_month: Month
+
+
+class CopyResult(BaseModel):
+    created: int
+    skipped: int

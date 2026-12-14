@@ -70,8 +70,9 @@ These rules come from ADR-0000 and the owner decisions recorded in the D4 follow
 | 0032 | Storage conventions | Accepted | Complements 0003, 0011 | DP-04, DP-05, DP-06, DP-10, DP-13; DQ-08 | D3 |
 | 0033 | Server-maintained `updated_at` in changed-columns-only updates (r2) | Accepted | Complements 0027 | — | B-5; owner instruction 2026-12-13; accepted 2026-12-14 (DR-01) |
 | 0034 | `role` and `status` discarded at registration and profile update | Accepted | Complements 0006 | — | DR-50, AF-01; accepted 2026-12-14 |
+| 0035 | Budget copy concurrency | Accepted | Complements 0024 | — | DR-08; D6 §4.5; accepted 2026-12-15 |
 
-**Counts.** 35 ADRs: 34 Accepted, 1 Superseded (0022), 0 Proposed. None Deprecated. No ADR is deferred; deferred *topics* are in the decision register (DR-nn).
+**Counts.** 36 ADRs: 35 Accepted, 1 Superseded (0022), 0 Proposed. None Deprecated. No ADR is deferred; deferred *topics* are in the decision register (DR-nn).
 
 **D3 decisions not recorded in an ADR** (by owner decision AM-8): DQ-01, DQ-02, DQ-05 stay in D3 §14.1.
 
@@ -99,3 +100,4 @@ The recommendation is to record **DR-08** and **DR-50** as new ADRs if approved:
 | 0.1 | 2026-12-13 | First version: governance rules, register of ADR-0000 to ADR-0033, ADR candidates. Proposed. |
 | 0.1 r1 | 2026-12-13 | ADR-0033 row now cites r2. No status changed. Proposed. |
 | 0.1 r2 | 2026-12-14 | Owner decisions of 2026-12-14: ADR-0033 Accepted (DR-01); ADR-0034 added, Accepted (DR-50); counts updated; this index Approved (DR-45). |
+| 0.1 r3 | 2026-12-15 | Owner decision of 2026-12-15 on DR-08: ADR-0035 added, Accepted; counts updated. |

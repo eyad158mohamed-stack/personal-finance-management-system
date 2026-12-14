@@ -1,9 +1,11 @@
 """Budget persistence, scoped by user (ADR-0006); nothing here commits."""
 
 import uuid
+from datetime import date
 from typing import Any
 
 from sqlalchemy import CursorResult, delete, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.budgets.models import Budget
@@ -56,3 +58,20 @@ def list_page(
         .limit(limit)
     ).all()
     return list(rows), total
+
+
+def in_month(session: Session, user_id: uuid.UUID, month: date) -> list[Budget]:
+    return list(
+        session.scalars(select(Budget).where(Budget.user_id == user_id, Budget.month == month))
+    )
+
+
+def add_unless_present(session: Session, values: dict[str, Any]) -> bool:
+    """ADR-0035 step 3: `ON CONFLICT … DO NOTHING`; False when the budget already existed."""
+    statement = (
+        pg_insert(Budget)
+        .values(**values)
+        .on_conflict_do_nothing(index_elements=["user_id", "category_id", "currency", "month"])
+        .returning(Budget.id)
+    )
+    return session.scalar(statement) is not None

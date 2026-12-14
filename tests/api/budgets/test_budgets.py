@@ -271,9 +271,90 @@ def test_delete_and_isolation(
         assert anonymous.get(URL).status_code == 401
 
 
-def test_budget_copy_is_not_offered(user_client: TestClient) -> None:
-    """E-39 waits for the owner's decision on DR-08; the path is not routed."""
+def test_copy_creates_missing_budgets_and_skips_existing(
+    user_client: TestClient, db_connection: Connection
+) -> None:
+    """FR-BUD-06 (ADR-0035), T-BUD-COPY-1."""
+    own = user_client.post("/api/v1/categories", json={"name": "Books", "type": "expense"}).json()
+    create(user_client, month="2026-11", amount="100.00")
+    create(user_client, month="2026-11", currency="USD")
+    create(user_client, month="2026-11", category_id=own["id"], amount="7.00")
+    create(user_client, month="2026-11", category_id=RENT)
+    existing = create(user_client, month="2026-12", category_id=RENT, amount="999.00")
+    create(user_client, month="2026-10")  # another month is not copied
+
     response = user_client.post(f"{URL}/copy", json={"source_month": "2026-11",
                                                      "target_month": "2026-12"})  # fmt: skip
 
-    assert response.status_code in (404, 405)
+    assert response.status_code == 200
+    assert response.json() == {"created": 3, "skipped": 1}
+    december = user_client.get(URL, params={"month": "2026-12"}).json()["items"]
+    amounts = {(b["category_id"], b["currency"]): b["amount"] for b in december}
+    assert amounts == {
+        (GROCERIES, "EGP"): "100.00",
+        (GROCERIES, "USD"): "400.00",
+        (own["id"], "EGP"): "7.00",
+        (RENT, "EGP"): "999.00",  # the existing one is untouched
+    }
+    assert user_client.get(f"{URL}/{existing['id']}").json() == existing
+    again = user_client.post(f"{URL}/copy", json={"source_month": "2026-11",
+                                                  "target_month": "2026-12"})  # fmt: skip
+    assert again.json() == {"created": 0, "skipped": 4}
+
+
+def test_copy_locks_each_category_once_in_id_order(
+    user_client: TestClient, statement_log: StatementLog
+) -> None:
+    """ADR-0035 step 2, T-BUD-COPY-2: one FOR KEY SHARE per distinct category, ascending."""
+    create(user_client, month="2026-11", category_id=RENT)
+    create(user_client, month="2026-11")
+    create(user_client, month="2026-11", currency="USD")
+    statement_log.clear()
+
+    user_client.post(f"{URL}/copy", json={"source_month": "2026-11", "target_month": "2026-12"})
+
+    category_locks = [s for s in statement_log if "FROM categories" in s and " FOR " in s]
+    assert len(category_locks) == 2  # GROCERIES twice in the source, locked once
+    assert not any("FROM budgets" in s and " FOR " in s for s in statement_log)
+    inserts = [s for s in statement_log if s.startswith("INSERT INTO budgets")]
+    assert len(inserts) == 3 and all("ON CONFLICT" in s for s in inserts)
+
+
+def test_copy_skips_a_category_that_is_gone(
+    user_client: TestClient, user_id: uuid.UUID, db_connection: Connection
+) -> None:
+    """T-BUD-COPY-3: a 0-row category lock skips that category's budgets."""
+    own = user_client.post("/api/v1/categories", json={"name": "Gone", "type": "expense"}).json()
+    create(user_client, month="2026-11", category_id=own["id"])
+    create(user_client, month="2026-11")
+    # Simulate a concurrent deletion that committed first: hide the category from the lock.
+    db_connection.execute(
+        text("UPDATE categories SET user_id = :other WHERE id = :c"),
+        {"other": insert_user(db_connection), "c": own["id"]},
+    )
+
+    response = user_client.post(f"{URL}/copy", json={"source_month": "2026-11",
+                                                     "target_month": "2026-12"})  # fmt: skip
+
+    assert response.json() == {"created": 1, "skipped": 1}
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        ({"source_month": "2026-11", "target_month": "2026-11"}, "same_month"),
+        ({"source_month": "2026-11"}, "validation_error"),
+        ({"source_month": "2026-11", "target_month": "2026-12", "x": 1}, "validation_error"),
+    ],
+)
+def test_copy_refusals(user_client: TestClient, body: dict[str, Any], code: str) -> None:
+    response = user_client.post(f"{URL}/copy", json=body)
+
+    assert (response.status_code, response.json()["code"]) == (422, code)
+
+
+def test_copy_of_an_empty_month(user_client: TestClient) -> None:
+    response = user_client.post(f"{URL}/copy", json={"source_month": "2026-01",
+                                                     "target_month": "2026-02"})  # fmt: skip
+
+    assert response.json() == {"created": 0, "skipped": 0}

@@ -8,7 +8,14 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import CurrentUser, CurrentUserForWrite
 from app.budgets import service
-from app.budgets.schemas import BudgetCreate, BudgetOut, BudgetQuery, BudgetUpdate
+from app.budgets.schemas import (
+    BudgetCopy,
+    BudgetCreate,
+    BudgetOut,
+    BudgetQuery,
+    BudgetUpdate,
+    CopyResult,
+)
 from app.core.db import get_session
 from app.core.http import Page
 
@@ -24,6 +31,11 @@ def create_budget(
     created = service.create(session, user, body)
     response.headers["Location"] = f"{router.prefix}/{created.id}"  # D5 G-10
     return created
+
+
+@router.post("/copy")
+def copy_budgets(body: BudgetCopy, user: CurrentUserForWrite, session: SessionDep) -> CopyResult:
+    return service.copy_month(session, user, body)
 
 
 @router.get("")

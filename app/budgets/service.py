@@ -14,17 +14,19 @@ from sqlalchemy.orm import Session
 from app.budgets import repository
 from app.budgets.models import Budget
 from app.budgets.schemas import (
+    BudgetCopy,
     BudgetCreate,
     BudgetOut,
     BudgetQuery,
     BudgetStatus,
     BudgetUpdate,
+    CopyResult,
     Progress,
 )
 from app.categories import service as categories
 from app.categories.service import CategoryTypeMismatch
 from app.core.db import transaction
-from app.core.errors import DomainError, NotFound, register_constraint_error
+from app.core.errors import BusinessRuleViolation, DomainError, NotFound, register_constraint_error
 from app.core.http import Page
 from app.core.identity import UserContext
 from app.core.money import check_aggregate
@@ -49,6 +51,11 @@ class BudgetAlreadyExists(DomainError):
     status = 409
     code = "budget_already_exists"
     detail = "A budget for this category, currency and month already exists."
+
+
+class SameMonth(BusinessRuleViolation):
+    code = "same_month"
+    detail = "The source and target months must differ."
 
 
 register_constraint_error(_BUDGET_UNIQUE, BudgetAlreadyExists)  # FR-BUD-02 (D3 §11.1)
@@ -189,3 +196,31 @@ class CategoryReferences:
             if getattr(diag, "constraint_name", None) == _BUDGET_UNIQUE:
                 raise BudgetReassignmentConflict from None
             raise
+
+
+def copy_month(session: Session, user: UserContext, body: BudgetCopy) -> CopyResult:
+    """FR-BUD-06 (ADR-0035): copy every source budget that has no twin in the target month."""
+    if body.source_month == body.target_month:
+        raise SameMonth
+    with transaction(session):
+        sources = repository.in_month(session, user.user_id, body.source_month)  # 1. no lock
+        alive = {
+            category_id
+            for category_id in sorted({b.category_id for b in sources})  # 2. ascending
+            if categories.try_lock_reference(session, user, category_id)
+        }
+        created = sum(  # 3.
+            repository.add_unless_present(
+                session,
+                {
+                    "user_id": user.user_id,
+                    "category_id": budget.category_id,
+                    "currency": budget.currency,
+                    "month": body.target_month,
+                    "amount": budget.amount,
+                },
+            )
+            for budget in sources
+            if budget.category_id in alive
+        )
+    return CopyResult(created=created, skipped=len(sources) - created)
