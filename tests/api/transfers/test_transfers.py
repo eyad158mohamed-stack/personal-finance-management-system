@@ -179,7 +179,12 @@ def test_list_filters_and_sorts(user_client: TestClient) -> None:
     assert ids(account_id=a) == [t3["id"], t1["id"]]  # either side
     assert ids(date_from="2026-12-02", date_to="2026-12-09") == [t3["id"]]
     assert ids(account_id=str(uuid.uuid4())) == []
-    for params in ({"sort": "amount"}, {"q": "x"}, {"type": "income"}):
+    for params in (
+        {"sort": "amount"},
+        {"q": "x"},
+        {"type": "income"},
+        {"date_from": "2026-12-02", "date_to": "2026-12-01"},
+    ):
         assert user_client.get(URL, params=params).status_code == 422
 
 

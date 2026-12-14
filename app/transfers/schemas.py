@@ -4,10 +4,10 @@ import datetime as dt
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator, model_validator
 
 from app.core.clock import UtcTimestamp
-from app.core.http import PageParams, reject_null
+from app.core.http import PageParams, check_date_range, reject_null
 from app.core.money import Money, PositiveMoney
 
 Description = Annotated[str, StringConstraints(max_length=255)]  # stored as sent (G-13)
@@ -40,6 +40,8 @@ class TransferQuery(PageParams):
     date_to: dt.date | None = None
     account_id: uuid.UUID | None = None  # either side
     sort: Literal["-date", "date"] = "-date"
+
+    _range = model_validator(mode="after")(check_date_range)
 
 
 class TransferOut(BaseModel):
