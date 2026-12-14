@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Collection
 from decimal import Decimal
 
-from sqlalchemy import case, exists, func, select
+from sqlalchemy import case, exists, func, select, update
 from sqlalchemy.orm import Session
 
 from app.ledger.models import LedgerEntry
@@ -40,3 +40,29 @@ def account_has_entries(session: Session, user_id: uuid.UUID, account_id: uuid.U
             )
         )
     )
+
+
+class CategoryReferences:
+    """ADR-0018: entries implement the `categories` reference interface structurally."""
+
+    def in_use(self, session: Session, user_id: uuid.UUID, category_id: uuid.UUID) -> bool:
+        return bool(
+            session.scalar(
+                select(
+                    exists().where(
+                        LedgerEntry.user_id == user_id, LedgerEntry.category_id == category_id
+                    )
+                )
+            )
+        )
+
+    def reassign(
+        self, session: Session, user_id: uuid.UUID, from_id: uuid.UUID, to_id: uuid.UUID
+    ) -> None:
+        """Only `category_id` and `updated_at` change (ADR-0027); the type is equal, so the
+        composite key (category, kind) still holds."""
+        session.execute(
+            update(LedgerEntry)
+            .where(LedgerEntry.user_id == user_id, LedgerEntry.category_id == from_id)
+            .values(category_id=to_id, updated_at=func.now())
+        )
