@@ -4,8 +4,8 @@
 |---|---|
 | Document | Consolidated register of every unresolved or recently resolved architecture item |
 | Phase | 2: System Architecture (completion) |
-| Version | 0.1 r5 |
-| Status | **Approved** by the owner on 2026-12-14 (DR-45). Items marked Accepted below were decided by the owner on 2026-12-14; every other recommendation stays Proposed until the owner approves it. Nothing here changes an approved document or an accepted ADR. |
+| Version | 0.1 r6 |
+| Status | **Approved** by the owner on 2026-12-14 (DR-45). Items marked Accepted below were decided by the owner on 2026-12-14, and DR-46 is marked Completed; every other recommendation stays Proposed until the owner approves it. Nothing here changes an approved document or an accepted ADR. |
 | Date | 2026-12-13 |
 | Sources searched | SRS v0.3; register v1.1; architecture proposal v0.3; D1 v0.2; D2 v0.6 and v0.7 r2 (§11, §12, §12.1); D3 v0.8 r1 (§14.3); D4 scope v0.7, D4 v0.2 (§6.3), decision report; governance report v0.4; ADR-0000 to ADR-0033; D5 to D10 v0.1 |
 
@@ -180,7 +180,7 @@
 - **Recommendation.** Copy the mirror files listed in handoff §H to the laptop repository and commit them on a documentation branch through the Git thread, then merge to `main` when the owner decides. Today the laptop lacks: register v1.1 committed, ADR-0023 to ADR-0033, D2 v0.7, D3 v0.8 and D5 to D10.
 - **Trade-off.** —
 - **Affects.** All documents; NFR-MNT-05.
-- **Before.** Task 1. **Status:** Proposed (owner action; no git operation was done here).
+- **Before.** Task 1. **Status:** Completed by the owner on 2026-12-14: commit f6458dd388df0bfb82d91f35941b70c3cd9ad5a8 on branch `docs/phase2-baseline` (parent 437c05d), pushed to GitHub; all 67 manifest files verified by SHA-256 against the remote, exactly 27 paths changed; independent audit verdict B. Merging to `main` remains at the owner's discretion.
 
 ### DR-47 D2 §12.1 reconciliation items (R-D2-04 to 10, 14)
 
@@ -188,7 +188,7 @@
 - **Trade-off.** Avoids churn now; a reader of D2 alone sees older wording, mitigated by D2 §12.1 itself.
 - **Affects.** D2 v0.7 §12.1.
 - **Exact wording.** "D2 v0.7 stays as is until Phase 3; §12.1 items are carried by ADR-0024, ADR-0025, ADR-0029 and D5 to D7."
-- **Before.** Task 1 (confirmation only). **Status:** Proposed.
+- **Before.** Task 1 (confirmation only). **Status:** Accepted by the owner on 2026-12-14 (recommended option: D2 v0.7 stays as is until Phase 3).
 
 ### DR-50 `role` and `status` sent at registration: SRS AC-01 versus ADR-0006 (contradiction found by the final audit)
 
@@ -274,3 +274,4 @@
 | 0.1 r3 | 2026-12-13 | DR-01 now cites ADR-0033 r2 (title, recommendation, exact wording); recommendation states that an empty PATCH leaves `updated_at` unchanged; trade-off says a same-value PATCH writes `updated_at` and no longer implies it advances. Status unchanged. Proposed. |
 | 0.1 r4 | 2026-12-13 | DR-05 (trade-off, Affects) and DR-45 (approval list) now cite ADR-0033 r2. No decision or status changed. Proposed. |
 | 0.1 r5 | 2026-12-14 | Owner decisions of 2026-12-14 recorded: DR-45 approved; DR-01 accepted (ADR-0033 r2 Accepted); DR-50 accepted (ADR-0034 created, Accepted); DR-03, DR-13, DR-14, DR-19, DR-20 accepted as recommended. Register Approved. No other item changed. |
+| 0.1 r6 | 2026-12-14 | Owner decisions of 2026-12-14 recorded: DR-46 completed (Phase 2 baseline commit f6458dd on `docs/phase2-baseline`); DR-47 accepted as recommended. No other item changed. |
