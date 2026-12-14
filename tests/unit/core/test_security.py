@@ -138,3 +138,19 @@ def test_password_hasher_is_argon2id_with_the_configured_parameters() -> None:
 
     assert phc.startswith("$argon2id$v=19$m=19456,t=2,p=1$")
     assert hasher.verify(phc, "a long and unusual passphrase")
+
+
+def test_opaque_tokens_store_the_hash_of_the_raw_bytes() -> None:
+    """D6 §3.5."""
+    import base64
+    import hashlib
+
+    from app.core.security import new_opaque_token, opaque_token_hash
+
+    token, stored = new_opaque_token()
+    raw = base64.urlsafe_b64decode(token + "=")
+
+    assert len(token) == 43 and len(raw) == 32
+    assert stored == hashlib.sha256(raw).digest() == opaque_token_hash(token)
+    assert opaque_token_hash("not base64 !") == hashlib.sha256(b"not base64 !").digest()
+    assert opaque_token_hash(token[:-1] + "!") != stored

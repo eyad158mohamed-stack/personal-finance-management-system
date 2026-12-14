@@ -27,7 +27,7 @@ E-10 (password change) was moved here from Task 7, because it revokes every refr
 - **S3 (ADR-0021 item 4).** Roll back, take the family lock again by its saved ID, revoke it if it still exists and is active, commit, then return 401. A test checks through a separate connection that the revocation persists.
 - **Sign-out.** Locks the presented token's family and revokes it. An unknown token also gets 204.
 - **Password change (ADR-0025).** Read and copy; end the transaction; verify the current password, check the policy on the new one (PWD-06 against the copied email), and hash it with nothing held. Then lock the user `FOR UPDATE`; if the stored hash changed, return 409 `concurrent_modification` and write nothing. Otherwise update the hash, delete any reset token and revoke every family.
-- **Tokens.** Refresh tokens are 256 random bits (43 base64url characters), stored only as SHA-256. Lifetime is 7 days (SEC-AUTH-03); the access token is 15 minutes.
+- **Tokens.** Refresh tokens are 256 random bits (43 base64url characters), stored only as SHA-256 of the raw bytes (D6 §3.5). Lifetime is 7 days (SEC-AUTH-03); the access token is 15 minutes.
 
 ## Interview notes
 
@@ -49,4 +49,5 @@ E-10 (password change) was moved here from Task 7, because it revokes every refr
 | F-1 | High | A stored hash that argon2 cannot parse raised `InvalidHashError` (not a `VerificationError`), so sign-in returned 500. | Caught alongside mismatches; regression test. |
 | F-2 | Note | Failed sign-ins are not yet counted (ADR-0021 S1, `rate_limited`). | Task 9; marked with a `shortcut:` comment in `sign_in`. |
 | F-3 | Note | The S3 race cases C1 to C5 need concurrent connections. | Task 16 concurrency suite. |
+| F-5 | Medium | Refresh tokens were hashed from their text form; D6 §3.5 hashes the 32 raw bytes. | `core.security.new_opaque_token` / `opaque_token_hash` (also used by Task 9's reset tokens); unit test. |
 | F-4 | Note | Access tokens are verified against the real time (PyJWT), not the injected clock. Tests that use a fixed clock start it at the current time. | Accepted: token expiry is a security check against the real time. |

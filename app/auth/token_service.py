@@ -5,8 +5,6 @@ ADR-0025 (credential work outside transactions). One `now` per request (ADR-0005
 """
 
 import functools
-import hashlib
-import secrets
 import uuid
 from datetime import datetime, timedelta
 
@@ -25,7 +23,13 @@ from app.core.db import (
 )
 from app.core.errors import AuthenticationFailed, BusinessRuleViolation, Conflict
 from app.core.identity import normalize_email
-from app.core.security import ACCESS_TOKEN_LIFETIME, KeyRing, issue_access_token
+from app.core.security import (
+    ACCESS_TOKEN_LIFETIME,
+    KeyRing,
+    issue_access_token,
+    new_opaque_token,
+    opaque_token_hash,
+)
 
 REFRESH_TOKEN_LIFETIME = timedelta(days=7)  # SEC-AUTH-03
 
@@ -35,18 +39,12 @@ class CurrentPasswordIncorrect(BusinessRuleViolation):
     detail = "The current password is incorrect."
 
 
-def _hash_token(token: str) -> bytes:
-    return hashlib.sha256(token.encode()).digest()  # ADR-0005 rule 2: only the hash is stored
-
-
 def _issue(
     session: Session, ring: KeyRing, user_id: uuid.UUID, family_id: uuid.UUID, now: datetime
 ) -> TokenPair:
     """Adds the family's next refresh token (the caller's transaction commits it)."""
-    refresh_token = secrets.token_urlsafe(32)  # 256 bits, 43 characters base64url
-    repository.add_refresh_token(
-        session, family_id, _hash_token(refresh_token), now, now + REFRESH_TOKEN_LIFETIME
-    )
+    refresh_token, token_hash = new_opaque_token()  # ADR-0005 rule 2: only the hash is stored
+    repository.add_refresh_token(session, family_id, token_hash, now, now + REFRESH_TOKEN_LIFETIME)
     return TokenPair(
         access_token=issue_access_token(ring, user_id, now),
         expires_in=int(ACCESS_TOKEN_LIFETIME.total_seconds()),
@@ -103,12 +101,12 @@ def _revoke_reused_family(family_id: uuid.UUID, now: datetime, session: Session)
 def refresh(session: Session, ring: KeyRing, refresh_token: str, now: datetime) -> TokenPair:
     """ADR-0005 rule 15: one transaction, decided under the family lock."""
     with transaction(session):
-        found = repository.find_refresh_token(session, _hash_token(refresh_token))  # (a)
+        found = repository.find_refresh_token(session, opaque_token_hash(refresh_token))  # (a)
         if found is None:
             raise AuthenticationFailed
         family_id = found.family_id
         family = repository.lock_family(session, family_id)  # (b)
-        token = repository.find_refresh_token(session, _hash_token(refresh_token))  # (c)
+        token = repository.find_refresh_token(session, opaque_token_hash(refresh_token))  # (c)
         if family is None or token is None or family.revoked_at is not None:  # case 1
             raise AuthenticationFailed
         if token.expires_at <= now:  # case 2
@@ -127,7 +125,7 @@ def refresh(session: Session, ring: KeyRing, refresh_token: str, now: datetime) 
 def sign_out(session: Session, refresh_token: str, now: datetime) -> None:
     """ADR-0005 rule 23; D5 E-05: 204 for an unknown token too (N-9)."""
     with transaction(session):
-        found = repository.find_refresh_token(session, _hash_token(refresh_token))
+        found = repository.find_refresh_token(session, opaque_token_hash(refresh_token))
         if found is not None and repository.lock_family(session, found.family_id) is not None:
             repository.revoke_family(session, found.family_id, now)
 
