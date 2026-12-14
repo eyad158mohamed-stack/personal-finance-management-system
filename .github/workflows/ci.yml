@@ -1,4 +1,5 @@
-# CI pipeline (ADR-0014, D7 §6). Task 2 adds job 1 only; jobs 2 to 6 come with later tasks.
+# CI pipeline (ADR-0014, D7 §6). Jobs 1 to 3 run in order; a failure stops the pipeline.
+# Task 3 adds jobs 2 and 3 (Alembic joins job 3 with Task 5); jobs 4 to 6 come later.
 name: CI
 
 on:
@@ -22,3 +23,58 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
+
+  typecheck:
+    name: Type check
+    needs: lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.15"
+      - run: uv sync --frozen
+      - run: uv run mypy app tests
+
+  test:
+    name: Tests on PostgreSQL 16
+    needs: typecheck
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        # Same image and digest as compose.yaml (ADR-0013: tests run on real PostgreSQL 16).
+        image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: pfms
+          POSTGRES_PASSWORD: pfms_ci_only
+          POSTGRES_DB: pfms
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pfms -d pfms"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      PFMS_TEST_DATABASE_URL: postgresql+psycopg://pfms:pfms_ci_only@127.0.0.1:5432/pfms
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.15"
+      - run: uv sync --frozen
+      # D8 §7: database tests never skip in CI. tests/conftest.py also stops the run when
+      # CI is set and the variable is missing.
+      - name: Require the test database
+        run: test -n "$PFMS_TEST_DATABASE_URL" || { echo "PFMS_TEST_DATABASE_URL is not set"; exit 1; }
+      - name: Tests with coverage gate, no skips (D8 §7)
+        shell: bash
+        run: |
+          set -o pipefail
+          uv run pytest -rs --cov=app --cov-branch --cov-report=term-missing \
+            --cov-fail-under=85 2>&1 | tee pytest-output.txt
+          if grep -qE "^SKIPPED" pytest-output.txt; then echo "A test was skipped"; exit 1; fi
