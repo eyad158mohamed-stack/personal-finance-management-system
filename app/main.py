@@ -16,6 +16,7 @@ from app.auth import password_policy
 from app.auth.router import auth_router, users_router
 from app.auth.service import Credentials
 from app.budgets import service as budgets
+from app.budgets.router import router as budgets_router
 from app.categories.router import router as categories_router
 from app.core import health
 from app.core.clock import SystemClock
@@ -78,4 +79,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(categories_router)
     app.include_router(transactions_router)
     app.include_router(transfers_router)
+    app.include_router(budgets_router)
     return app
