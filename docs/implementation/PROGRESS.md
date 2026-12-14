@@ -16,7 +16,8 @@ has its own record in this folder (`task-NN-*.md`) with design sources, tests an
 | 8 | Sign-in, refresh, sign-out, password change | `feat/task-08-sign-in` | into `feat/task-07-registration` | Open, awaiting owner |
 | 9 | Rate limits, password reset, account deletion | `feat/task-09-rate-limits-reset` | into `feat/task-08-sign-in` | Open, awaiting owner |
 | 10 | Categories, reassignment on delete | `feat/task-10-categories` | into `feat/task-09-rate-limits-reset` | Open, awaiting owner |
-| 11 to 14 | Transactions, transfers, budgets, reports | — | — | Not started |
+| 11 | Transactions | `feat/task-11-transactions` | into `feat/task-10-categories` | Open, awaiting owner |
+| 12 to 14 | Transfers, budgets, reports | — | — | Not started |
 
 Tasks 15 and 16 are outside this phase's scope.
 

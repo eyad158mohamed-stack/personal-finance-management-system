@@ -20,7 +20,7 @@ URL = "/api/v1/transactions"
 SALARY = "00000000-0000-4000-8000-000000000001"
 GROCERIES = "00000000-0000-4000-8000-000000000101"
 RENT = "00000000-0000-4000-8000-000000000102"
-NOW = datetime(2026, 12, 15, 21, 30, tzinfo=UTC)  # already the 16th in Cairo
+NOW = datetime(2026, 12, 15, 21, 30, tzinfo=UTC)  # already the 16th in Tokyo (UTC+9)
 TODAY = NOW.date()
 
 
@@ -133,9 +133,9 @@ def test_create_refusals(
 
 
 def test_today_is_the_users_today(rollback_app: FastAPI, db_connection: Connection) -> None:
-    """FR-TXN-08: 21:30 UTC is already tomorrow in Cairo."""
-    cairo = insert_user(db_connection, time_zone="Africa/Cairo")
-    with TestClient(rollback_app, raise_server_exceptions=False, headers=bearer(cairo)) as client:
+    """FR-TXN-08: 21:30 UTC is already tomorrow in Tokyo."""
+    tokyo = insert_user(db_connection, time_zone="Asia/Tokyo")
+    with TestClient(rollback_app, raise_server_exceptions=False, headers=bearer(tokyo)) as client:
         acc = account(client)
         assert create(client, acc, date=str(TODAY + timedelta(days=1)))["date"] == "2026-12-16"
 
