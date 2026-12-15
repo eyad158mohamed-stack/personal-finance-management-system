@@ -319,3 +319,11 @@ class Page[T](BaseModel):
     total: int
     page: int
     page_size: int
+
+
+def reject_null(value: Any) -> Any:
+    """D5 G-11: `null` on a field that cannot be empty is a 422, not "leave unchanged".
+    Use as a `field_validator(..., mode="before")`."""
+    if value is None:
+        raise ValueError("This field cannot be null.")
+    return value

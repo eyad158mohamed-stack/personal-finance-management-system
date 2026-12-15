@@ -12,7 +12,8 @@ has its own record in this folder (`task-NN-*.md`) with design sources, tests an
 | 4 | Core utilities: currency, clock, money, ISO data | `feat/task-04-core-utilities` | #3 (into `main`) | Open, awaiting owner |
 | 5 | Database schema and seed (Alembic) | `feat/task-05-schema` | into `feat/task-04-core-utilities` | Open, awaiting owner |
 | 6 | Accounts, with token verification and `current_user` | `feat/task-06-accounts` | into `feat/task-05-schema` | Open, awaiting owner |
-| 7 to 14 | Registration, sign-in, rate limits and reset, categories, transactions, transfers, budgets, reports | — | — | Not started |
+| 7 | Registration and profile, password policy, Argon2id | `feat/task-07-registration` | into `feat/task-06-accounts` | Open; bundled breached-password list awaits owner approval to download |
+| 8 to 14 | Sign-in and password change, rate limits and reset, categories, transactions, transfers, budgets, reports | — | — | Not started |
 
 Tasks 15 and 16 are outside this phase's scope.
 

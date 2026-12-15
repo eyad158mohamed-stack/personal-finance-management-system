@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import jwt
+from argon2 import PasswordHasher, Type
 
 from app.core.config import Settings
 from app.core.errors import AuthenticationFailed
@@ -79,3 +80,13 @@ def verify_access_token(ring: KeyRing, token: str) -> uuid.UUID:
         return uuid.UUID(claims["sub"])
     except (jwt.PyJWTError, ValueError, TypeError, AttributeError):
         raise AuthenticationFailed from None
+
+
+def make_password_hasher(settings: Settings) -> PasswordHasher:
+    """D6 §3.2: Argon2id; the PHC string records the parameters (DR-35)."""
+    return PasswordHasher(
+        time_cost=settings.argon2_time_cost,
+        memory_cost=settings.argon2_memory_kib,
+        parallelism=settings.argon2_parallelism,
+        type=Type.ID,
+    )

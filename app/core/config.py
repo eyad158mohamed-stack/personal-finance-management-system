@@ -9,6 +9,7 @@ import ipaddress
 import logging
 import re
 import unicodedata
+from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 from urllib.parse import urlsplit
 
@@ -150,6 +151,11 @@ def _canonical_origin(origin: str) -> str | None:
     return f"{scheme}://{host}{suffix}"
 
 
+DEFAULT_BLOCKLIST_PATH = Path(__file__).resolve().parents[1] / "auth/data/breached-passwords.txt"
+# DR-35: OWASP Password Storage Cheat Sheet minimum (m=19 MiB, t=2, p=1).
+ARGON2_MINIMUM = {"argon2_memory_kib": 19456, "argon2_time_cost": 2, "argon2_parallelism": 1}
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix=ENV_PREFIX)
 
@@ -177,6 +183,12 @@ class Settings(BaseSettings):
     jwt_issuer: str = Field(default="pfms", min_length=1)
     jwt_audience: str = Field(default="pfms-api", min_length=1)
     jwt_leeway_seconds: int = Field(default=30, ge=0, le=60)
+    # Passwords (D6 §2.2, §3.2). The blocklist file itself is checked at startup (ADR-0029
+    # item 7) by app.auth.password_policy.load_blocklist.
+    blocklist_path: Path = DEFAULT_BLOCKLIST_PATH
+    argon2_memory_kib: int = Field(default=ARGON2_MINIMUM["argon2_memory_kib"], ge=8)
+    argon2_time_cost: int = Field(default=ARGON2_MINIMUM["argon2_time_cost"], ge=1)
+    argon2_parallelism: int = Field(default=ARGON2_MINIMUM["argon2_parallelism"], ge=1)
 
     def __init__(self, **values: Any) -> None:
         """Validate, replacing Pydantic's error (which prints input values) with SettingsError.
@@ -293,6 +305,15 @@ class Settings(BaseSettings):
         ):
             raise ValueError("a development key is not allowed in production")
         return key
+
+    @field_validator("argon2_memory_kib", "argon2_time_cost", "argon2_parallelism")
+    @classmethod
+    def _check_argon2(cls, value: int, info: ValidationInfo) -> int:
+        """DR-35: the OWASP minimum is a floor in production; tests may use cheaper values."""
+        minimum = ARGON2_MINIMUM[info.field_name or ""]
+        if info.data.get("environment") == "production" and value < minimum:
+            raise ValueError(f"must be at least {minimum} in production")
+        return value
 
     @field_validator("jwt_previous_keys")
     @classmethod
