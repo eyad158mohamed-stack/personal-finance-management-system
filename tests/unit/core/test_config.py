@@ -117,6 +117,13 @@ def test_defaults_match_d6() -> None:
     assert settings.trusted_proxies == ["127.0.0.1"]
 
 
+@pytest.mark.parametrize("scheme", ["postgres", "postgresql", "postgresql+psycopg"])
+def test_platform_database_urls_use_psycopg(monkeypatch: pytest.MonkeyPatch, scheme: str) -> None:
+    monkeypatch.setenv("PFMS_DATABASE_URL", f"{scheme}://u:p@dpg-x-a/pfms")
+    url = load_settings().database_url.get_secret_value()
+    assert url == "postgresql+psycopg://u:p@dpg-x-a/pfms"
+
+
 def test_values_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PFMS_DB_POOL_SIZE", "1")
     monkeypatch.setenv("PFMS_DB_MAX_OVERFLOW", "0")
