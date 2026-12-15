@@ -1,4 +1,6 @@
-# Render Blueprint for the free demo deployment (see docs/deployment/render.md).
+# Describes the free demo deployment (see docs/deployment/render.md). The live resources were
+# created by hand in the dashboard; do NOT sync this as a Blueprint (it could create a second
+# pfms-db). docs/frontend/deployment.md lists the manual steps for pfms-web.
 # Free plans only. Not production: the free database expires 30 days after creation and has
 # no backups, so it holds dummy data only.
 services:
