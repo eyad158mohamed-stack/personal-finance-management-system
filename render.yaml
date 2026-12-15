@@ -1,0 +1,44 @@
+# Render Blueprint for the free demo deployment (see docs/deployment/render.md).
+# Free plans only. Not production: the free database expires 30 days after creation and has
+# no backups, so it holds dummy data only.
+services:
+  - type: web
+    name: pfms-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health/ready
+    envVars:
+      # Demo, not production: production mode requires a real SMTP server (D6 §9), so the demo
+      # uses the in-memory email backend and password-reset emails are not delivered.
+      - key: PFMS_ENVIRONMENT
+        value: development
+      - key: PORT
+        value: "8000"
+      # Render injects the internal URL; app.core.config rewrites its scheme for psycopg 3.
+      - key: PFMS_DATABASE_URL
+        fromDatabase:
+          name: pfms-db
+          property: connectionString
+      - key: PFMS_JWT_CURRENT_KID
+        value: render1
+      # Render generates a random 256-bit value per key; the two always differ.
+      - key: PFMS_JWT_CURRENT_KEY
+        generateValue: true
+      - key: PFMS_RL_KEY_CURRENT
+        generateValue: true
+      - key: PFMS_EMAIL_BACKEND
+        value: memory
+      # Render's proxy connects from its private network; trust it for X-Forwarded-For.
+      - key: PFMS_TRUSTED_PROXIES
+        value: 10.0.0.0/8
+
+databases:
+  - name: pfms-db
+    plan: free
+    region: frankfurt
+    databaseName: pfms
+    user: pfms
+    postgresMajorVersion: "16"

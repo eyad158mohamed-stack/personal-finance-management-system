@@ -21,6 +21,7 @@ import app.core.rate_limit
 import app.ledger.models
 import app.transfers.models  # noqa: F401
 from alembic import context
+from app.core.config import psycopg_url
 from app.core.db import Base
 
 target_metadata = Base.metadata
@@ -43,7 +44,7 @@ def run_migrations_online() -> None:
     url = os.environ.get("PFMS_DATABASE_URL")
     if not url:
         raise SystemExit("PFMS_DATABASE_URL is not set")
-    engine = create_engine(url, poolclass=pool.NullPool, hide_parameters=True)
+    engine = create_engine(psycopg_url(url), poolclass=pool.NullPool, hide_parameters=True)
     try:
         with engine.connect() as conn:
             _run(conn)

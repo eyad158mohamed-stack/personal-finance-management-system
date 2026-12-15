@@ -151,6 +151,12 @@ def _canonical_origin(origin: str) -> str | None:
     return f"{scheme}://{host}{suffix}"
 
 
+def psycopg_url(url: str) -> str:
+    """Hosting platforms (Render) hand out postgres:// or postgresql:// URLs; only the psycopg 3
+    driver is installed, so name it explicitly. Any other URL is returned unchanged."""
+    return re.sub(r"^postgres(?:ql)?://", "postgresql+psycopg://", url)
+
+
 DEFAULT_BLOCKLIST_PATH = Path(__file__).resolve().parents[1] / "auth/data/breached-passwords.txt"
 # DR-35: OWASP Password Storage Cheat Sheet minimum (m=19 MiB, t=2, p=1).
 ARGON2_MINIMUM = {"argon2_memory_kib": 19456, "argon2_time_cost": 2, "argon2_parallelism": 1}
@@ -258,6 +264,11 @@ class Settings(BaseSettings):
     @classmethod
     def _upper_log_level(cls, value: Any) -> Any:
         return value.strip().upper() if isinstance(value, str) else value
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _psycopg_scheme(cls, value: Any) -> Any:
+        return psycopg_url(value) if isinstance(value, str) else value
 
     @field_validator(
         "cors_origins", "trusted_proxies", "currencies", "dev_mailcatcher_hosts", mode="before"
