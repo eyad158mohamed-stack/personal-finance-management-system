@@ -26,7 +26,7 @@ D7 §9.4 defines the checklist for every release. This page applies it to the fi
 
 | # | Step | How | v1.0 status |
 |---|---|---|---|
-| 1 | CI green on the commit | All six CI jobs on the release commit of `main` | Check after #15 to #17 are merged. |
+| 1 | CI green on the commit | Every CI job on the release commit of `main` (lint, type check, tests, dependency audit, image build) | Check after #15 to #17 are merged. |
 | 2 | Migration reviewed for the compatibility rule | D7 §5: expand first; drops and renames split over two releases | v1.0 has only `0001_initial_schema` and `0002_seed_system_categories` on an empty database, so no previous version needs to stay compatible. |
 | 3 | Migration job succeeded | `alembic upgrade head` with the new image, as a one-off task, before the rollout | Owner, at release. |
 | 4 | Rollout healthy | `/health/ready` returns 200 on every new container | Owner, at release. |
