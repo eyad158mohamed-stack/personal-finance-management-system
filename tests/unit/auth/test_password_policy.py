@@ -74,3 +74,14 @@ def test_missing_or_unreadable_blocklist_stops_startup(tmp_path: Path) -> None:
     for path in (tmp_path / "absent.txt", binary):
         with pytest.raises(SettingsError):
             load_blocklist(path)
+
+
+def test_the_shipped_blocklist_loads_and_is_filtered() -> None:
+    """PWD-05, PWD-08: the bundled SecLists file starts the app and holds only 15-128 entries."""
+    from app.core.config import DEFAULT_BLOCKLIST_PATH
+
+    entries = load_blocklist(DEFAULT_BLOCKLIST_PATH)
+
+    assert len(entries) > 10_000
+    assert "123456789987654321" in entries
+    assert all(15 <= len(entry) <= 128 for entry in entries)
