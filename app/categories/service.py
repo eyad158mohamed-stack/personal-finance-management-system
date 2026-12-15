@@ -124,3 +124,12 @@ def delete(
             for holder in holders:  # item 1.4: entries first, then budgets
                 holder.reassign(session, user.user_id, category_id, replacement_id)
         repository.remove(session, user.user_id, category_id)
+
+
+def lock_reference(session: Session, user: UserContext, category_id: uuid.UUID) -> Category:
+    """For a write that sets a category reference (ADR-0024 item 5): own or system,
+    `FOR KEY SHARE`; a category being deleted makes this wait, then 404."""
+    category = repository.lock_visible(session, user.user_id, category_id)
+    if category is None:
+        raise CategoryNotFound
+    return category

@@ -14,7 +14,12 @@ from app.accounts import repository
 from app.accounts.models import Account
 from app.accounts.schemas import AccountCreate, AccountOut, AccountUpdate
 from app.core.db import transaction
-from app.core.errors import DomainError, NotFound, register_constraint_error
+from app.core.errors import (
+    BusinessRuleViolation,
+    DomainError,
+    NotFound,
+    register_constraint_error,
+)
 from app.core.http import Page, PageParams
 from app.core.identity import UserContext
 from app.core.money import check_aggregate
@@ -36,6 +41,11 @@ class AccountInUse(DomainError):
     status = 409
     code = "account_in_use"
     detail = "The account has transactions or transfers. Archive it instead."
+
+
+class AccountArchived(BusinessRuleViolation):
+    code = "account_archived"
+    detail = "The account is archived. Unarchive it to add or change its transactions."
 
 
 class AccountCurrencyLocked(DomainError):
@@ -174,3 +184,12 @@ def delete(session: Session, user: UserContext, account_id: uuid.UUID) -> None:
             if _is_account_reference(error):  # the NO ACTION backstop (D3 §7.2)
                 raise AccountInUse from None
             raise
+
+
+def lock_active(session: Session, user: UserContext, account_id: uuid.UUID) -> Account:
+    """For transactions and transfers (ADR-0024 item 6): the account `FOR SHARE`, which must
+    exist, be the requester's and be active (FR-ACC-05). Archiving waits on this lock."""
+    account = _get(session, user, account_id, for_share=True)
+    if account.archived_at is not None:
+        raise AccountArchived
+    return account
