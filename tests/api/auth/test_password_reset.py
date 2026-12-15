@@ -328,9 +328,15 @@ def test_deletion_erases_every_financial_row(anon: TestClient, db_connection: Co
     response = anon.post("/api/v1/users/me/deletion", json={"password": PASSWORD}, headers=headers)
 
     assert response.status_code == 204
-    for table in ("users", "accounts", "ledger_entries", "transfers", "budgets",
-                  "password_reset_tokens", "refresh_tokens", "token_families"):  # fmt: skip
-        assert db_connection.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 0, table
+    remaining = db_connection.execute(
+        text(
+            "SELECT (SELECT count(*) FROM users) + (SELECT count(*) FROM accounts)"
+            " + (SELECT count(*) FROM ledger_entries) + (SELECT count(*) FROM transfers)"
+            " + (SELECT count(*) FROM budgets) + (SELECT count(*) FROM password_reset_tokens)"
+            " + (SELECT count(*) FROM refresh_tokens) + (SELECT count(*) FROM token_families)"
+        )
+    ).scalar()
+    assert remaining == 0
     assert (
         db_connection.execute(
             text("SELECT count(*) FROM categories WHERE user_id IS NOT NULL")
