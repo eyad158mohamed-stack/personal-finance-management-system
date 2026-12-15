@@ -39,7 +39,7 @@ services:
       # The browser client below calls the API cross-origin. Must equal the static site's real
       # URL (Render appends a suffix when the name is taken); see docs/frontend/deployment.md.
       - key: PFMS_CORS_ORIGINS
-        value: https://pfms-web.onrender.com
+        value: https://pfms-web-xoze.onrender.com
 
   # Browser client (frontend/). Static sites are free on Render; served over HTTPS by Render's CDN.
   - type: web
