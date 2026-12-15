@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.auth import reset_service, service, token_service
 from app.auth.dependencies import CurrentUser, get_key_ring
 from app.auth.schemas import (
+    CurrencySuggestion,
     DeletionRequest,
     PasswordChangeRequest,
     ProfileUpdate,
@@ -23,6 +24,7 @@ from app.auth.schemas import (
 )
 from app.core.clock import Clock, get_clock
 from app.core.config import Settings, get_settings
+from app.core.currency import resolve_registration_currency
 from app.core.db import get_background_sessions, get_session
 from app.core.email import EmailSender, get_email_sender
 from app.core.http import no_store
@@ -61,6 +63,19 @@ def register(
     response.headers["Location"] = PROFILE_PATH
     response.headers["Cache-Control"] = "no-store"
     return profile
+
+
+@auth_router.get("/currency-suggestion")
+def suggest_currency(
+    settings: Annotated[Settings, Depends(get_settings)], country: str | None = None
+) -> CurrencySuggestion:
+    """E-02, FR-AUTH-12: the same resolution as registration without an explicit currency;
+    a missing, malformed or unmapped country gets the fallback. Public, no session."""
+    return CurrencySuggestion(
+        currency=resolve_registration_currency(
+            None, country, settings.country_currency_map, settings.fallback_currency
+        )
+    )
 
 
 @users_router.get("/me")
