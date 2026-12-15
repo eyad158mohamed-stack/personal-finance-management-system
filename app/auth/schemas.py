@@ -141,3 +141,9 @@ class TokenPair(BaseModel):
     token_type: Literal["bearer"] = "bearer"  # noqa: S105 (the OAuth 2 scheme name, not a secret)
     expires_in: int
     refresh_token: str
+
+
+class CurrencySuggestion(BaseModel):
+    """E-02 response (FR-AUTH-12)."""
+
+    currency: Currency

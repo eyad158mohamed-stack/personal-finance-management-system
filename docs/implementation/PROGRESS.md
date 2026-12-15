@@ -21,8 +21,10 @@ has its own record in this folder (`task-NN-*.md`) with design sources, tests an
 | 13 | Budgets, budget copy (ADR-0035) | `feat/task-13-budgets` | into `feat/task-12-transfers` | Merged 2026-12-15 |
 | 14 | Reports and dashboard | `feat/task-14-reports` | into `feat/task-13-budgets` | Merged 2026-12-15 |
 | Audit | Acceptance audit: CI jobs 4 and 6, acceptance tests, traceability, final report | `chore/acceptance-audit` | into `feat/task-14-reports` | Merged 2026-12-15 |
+| List | Breached-password list, Compose smoke test in CI | `feat/breached-password-list` | #15 | Open |
+| 15 | Should items: currency suggestion E-02 (budget copy done in 13) | `feat/task-15-currency-suggestion` | into `main` | Open |
 
-Tasks 15 and 16 are outside this phase's scope. The final audit is in `final-delivery-report.md` and `traceability.md`.
+Tasks 15 and 16 were approved on 2026-12-15 ("do all left"). The final audit is in `final-delivery-report.md` and `traceability.md`.
 
 ## Branch strategy
 
