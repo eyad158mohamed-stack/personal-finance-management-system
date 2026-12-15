@@ -1,5 +1,5 @@
-# CI pipeline (ADR-0014, D7 §6). Jobs 1 to 3 run in order; a failure stops the pipeline.
-# Jobs 4 to 6 come later.
+# CI pipeline (ADR-0014, D7 §6). Jobs run in order; a failure stops the pipeline. Job 5
+# (static security) runs inside job 1: Ruff's `S` (Bandit) rules are selected in pyproject.toml.
 name: CI
 
 on:
@@ -85,3 +85,43 @@ jobs:
           uv run pytest -rs --cov=app --cov-branch --cov-report=term-missing \
             --cov-fail-under=85 2>&1 | tee pytest-output.txt
           if grep -qE "^SKIPPED" pytest-output.txt; then echo "A test was skipped"; exit 1; fi
+
+  audit:
+    name: Dependency audit
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.15"
+      - run: uv sync --frozen
+      # D7 §6 job 4 (SRS §9.2 item 6): every locked dependency, dev tools included.
+      - run: uv export --frozen --no-hashes --no-emit-project > requirements.txt
+      - run: uv run pip-audit -r requirements.txt
+
+  image:
+    name: Image build
+    needs: audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: docker build --tag pfms:ci .
+      - name: Compose file is valid (db, migrate, api, mailpit)
+        run: docker compose config --quiet
+      # T-DEP-2: the image runs as a non-root user.
+      - name: Runs as non-root
+        run: test "$(docker run --rm --entrypoint id pfms:ci -u)" != "0"
+      # D7 §6 job 6 (D6 §2.3): production with missing secrets must refuse to start.
+      - name: Refuses to start without production secrets
+        shell: bash
+        run: |
+          set +e
+          timeout 60 docker run --rm -e PFMS_ENVIRONMENT=production pfms:ci > run.log 2>&1
+          code=$?
+          cat run.log
+          test "$code" -ne 0 -a "$code" -ne 124 || { echo "The container did not refuse"; exit 1; }
