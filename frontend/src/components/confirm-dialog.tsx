@@ -10,6 +10,8 @@ interface ConfirmDialogProps {
   confirmLabel: string;
   onConfirm: () => void;
   pending?: boolean;
+  /** Keeps the confirm button disabled until the dialog's own inputs are complete. */
+  confirmDisabled?: boolean;
   tone?: "danger" | "primary";
   children?: ReactNode;
 }
@@ -23,6 +25,7 @@ export function ConfirmDialog({
   confirmLabel,
   onConfirm,
   pending,
+  confirmDisabled,
   tone = "danger",
   children,
 }: ConfirmDialogProps) {
@@ -45,6 +48,7 @@ export function ConfirmDialog({
             <Button
               variant={tone === "danger" ? "danger" : "primary"}
               loading={pending}
+              disabled={confirmDisabled || pending}
               onClick={(e) => {
                 e.preventDefault();
                 onConfirm();

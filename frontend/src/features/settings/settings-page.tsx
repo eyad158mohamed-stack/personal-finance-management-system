@@ -329,6 +329,7 @@ function DeleteAccountCard() {
         description="Everything is removed immediately and can't be recovered."
         confirmLabel="Delete everything"
         pending={pending}
+        confirmDisabled={!ready}
         onConfirm={() => void run()}
       >
         <div className="mt-4 grid gap-3">
