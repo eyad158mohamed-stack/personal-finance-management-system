@@ -305,6 +305,40 @@ def test_deletion_removes_the_user_and_its_email_counters(
     assert anon.get("/api/v1/users/me", headers=headers).status_code == 401
 
 
+def test_deletion_erases_every_financial_row(anon: TestClient, db_connection: Connection) -> None:
+    """SEC-DATA-07: accounts, categories, transactions, transfers, legs and budgets go too."""
+    headers = bearer_for(anon)
+
+    def post(path: str, body: dict[str, str]) -> str:
+        response = anon.post(f"/api/v1/{path}", json=body, headers=headers)
+        assert response.status_code == 201, response.text
+        return str(response.json()["id"])
+
+    a = post("accounts", {"name": "A", "type": "cash", "currency": "EGP"})
+    b = post("accounts", {"name": "B", "type": "cash", "currency": "EGP"})
+    books = post("categories", {"name": "Books", "type": "expense"})
+    post("transactions", {"account_id": a, "type": "expense", "amount": "5.00",
+                          "date": "2026-01-02", "category_id": books})  # fmt: skip
+    post("transfers", {"from_account_id": a, "to_account_id": b, "amount": "1.00",
+                       "date": "2026-01-02"})  # fmt: skip
+    post("budgets", {"category_id": books, "currency": "EGP", "month": "2026-01",
+                     "amount": "9.00"})  # fmt: skip
+    request_reset(anon)
+
+    response = anon.post("/api/v1/users/me/deletion", json={"password": PASSWORD}, headers=headers)
+
+    assert response.status_code == 204
+    for table in ("users", "accounts", "ledger_entries", "transfers", "budgets",
+                  "password_reset_tokens", "refresh_tokens", "token_families"):  # fmt: skip
+        assert db_connection.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 0, table
+    assert (
+        db_connection.execute(
+            text("SELECT count(*) FROM categories WHERE user_id IS NOT NULL")
+        ).scalar()
+        == 0
+    )
+
+
 def test_deletion_needs_the_password(anon: TestClient, db_connection: Connection) -> None:
     headers = bearer_for(anon)
 
