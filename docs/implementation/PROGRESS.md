@@ -19,7 +19,7 @@ has its own record in this folder (`task-NN-*.md`) with design sources, tests an
 | 11 | Transactions | `feat/task-11-transactions` | into `feat/task-10-categories` | Open, awaiting owner |
 | 12 | Transfers | `feat/task-12-transfers` | into `feat/task-11-transactions` | Open, awaiting owner |
 | 13 | Budgets, budget copy (ADR-0035) | `feat/task-13-budgets` | into `feat/task-12-transfers` | Open, awaiting owner |
-| 14 | Reports and dashboard | — | — | Not started |
+| 14 | Reports and dashboard | `feat/task-14-reports` | into `feat/task-13-budgets` | Open, awaiting owner |
 
 Tasks 15 and 16 are outside this phase's scope.
 
