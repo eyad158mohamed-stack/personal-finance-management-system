@@ -4,6 +4,24 @@ Date: 2026-12-15. Audit branch: `chore/acceptance-audit` (head 977801e). Require
 traceability: [`traceability.md`](traceability.md). Progress and owner decisions:
 [`PROGRESS.md`](PROGRESS.md).
 
+## Addendum, 2026-12-15: Tasks 15 and 16, and the merges
+
+This addendum replaces the "not declared finished" list in section 1 and the open items in sections 14, 19, 20 and 21. The rest of the report still describes Tasks 3 to 14 as audited.
+
+- **Merged.** The owner approved "do all left" and then "merge everything left if all is complete". PRs #3 to #14 were merged in order, followed by #15, #16 and #17, each after CI passed on its head.
+- **Breached-password list (PR #15).** The list is shipped: SecLists, MIT licence, filtered to 15 to 128 characters, 10,908 lines. The application now starts.
+- **Docker Compose (PR #15).** CI now runs `docker compose up` for PostgreSQL, the migration, the API and Mailpit, and checks `/health/live`, `/health/ready` and the Mailpit UI. Docker Desktop was also repaired on the development machine, so the database suites run locally too.
+- **Task 15 (PR #16).** Adds E-02 `GET /api/v1/auth/currency-suggestion` (FR-AUTH-12). The other Should items had already been delivered in Tasks 13 and 14. See [`task-15-should-items.md`](task-15-should-items.md).
+- **Task 16 (PR #17).** The concurrency and ledger-invariant suite from D8 §6 and the performance check, NFR-PERF-01: every read p95 is under 70 ms and every write under 60 ms, at 50,000 transactions, on an API limited to 2 CPU and 2 GB. Query plans were recorded and no index change was needed. See [`task-16-concurrency-and-performance.md`](task-16-concurrency-and-performance.md).
+- **Tests.** 929 passed locally on PostgreSQL 16.16, with 98.46% branch coverage.
+- **What is left before v1.0** is the owner's part of [`release-checklist.md`](release-checklist.md):
+  - production secrets and settings;
+  - TLS;
+  - backups;
+  - a repeat of the performance check on the production platform;
+  - the release steps.
+- **Still open as a note to the owner:** finding F-5, the D3 wording, in section 20.
+
 ## 1. Executive summary
 
 The v1.0 backend for Tasks 3 to 14 is implemented. That covers authentication, accounts,

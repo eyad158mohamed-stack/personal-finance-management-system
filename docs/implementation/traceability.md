@@ -69,7 +69,7 @@ Statuses: **Verified** (a test on real PostgreSQL proves it), **Verified in CI**
 | FR-ADM-03 | Won't | Deferred (Won't v1.0) | — | F8 |
 | FR-REC-01 | Could | Deferred (Could) | — | Not in v1.0 scope |
 | FR-EXP-01 | Could | Deferred (Could) | — | Not in v1.0 scope |
-| NFR-PERF-01 |  | Not verified (Task 16) | — | Indexes per D3 §9.2; the 50,000-row latency test is Task 16 |
+| NFR-PERF-01 |  | Verified (local, before release) | — | `tests/perf/run_perf.py` (T-PERF-1, T-IDX-1): 50,000 transactions, API capped at 2 CPU / 2 GB, every read p95 < 70 ms, writes < 60 ms; see `task-16-concurrency-and-performance.md`. Re-run on the production platform (release checklist) |
 | NFR-PERF-03 |  | Verified | core/http.py | `page_size` max 100 tests in every list suite; AC-10 (500 refused) |
 | NFR-PERF-05 |  | Met by design | — | Migrations create I-12 to I-24 (D3 §9); `alembic check` in CI |
 | NFR-REL-01 |  | Verified | — | `core.db.transaction` per use case; rollback tests in `tests/commit`, AC-06 failure test |
@@ -88,6 +88,7 @@ Statuses: **Verified** (a test on real PostgreSQL proves it), **Verified in CI**
 | NFR-OBS-01 |  | Verified | core/request_id.py | api/core/test_request_correlation.py, unit/core/test_request_id.py |
 | NFR-OBS-03 |  | Verified | — | Generic 500 `internal_error`, type and frames logged, never the message; core error tests and AC-06 failure test |
 | NFR-DEP-01 |  | Verified in CI | — | Multi-stage Dockerfile; CI job "Image build" asserts `id -u` ≠ 0 |
+| NFR-DEP-02 |  | Verified in CI | — | CI job "Image build": `docker compose up --wait` of db, migrate, api and Mailpit, then `/health/live`, `/health/ready` and the Mailpit UI (PR #15) |
 | NFR-DEP-03 |  | Met by design | — | One image; configuration only by `PFMS_*` variables (`core/config.py`) |
 | SEC-AUTH-01 |  | Verified | — | Argon2id via argon2-cffi; `unit/core/test_security.py` |
 | SEC-AUTH-03 |  | Verified | auth/token_service.py | `api/auth/test_tokens.py` (rotation, reuse revokes the family, expiry) |
@@ -95,7 +96,7 @@ Statuses: **Verified** (a test on real PostgreSQL proves it), **Verified in CI**
 | SEC-AUTH-07 |  | Verified | auth/reset_service.py, core/email.py | `api/auth/test_password_reset.py` (AC-13: token absent from responses and captured logs) |
 | PWD-01 |  | Verified | auth/password_policy.py | unit/auth/test_password_policy.py |
 | PWD-03 |  | Verified | auth/password_policy.py | `unit/auth/test_password_policy.py` (NFKC, spaces allowed) |
-| PWD-05 |  | Verified | auth/password_policy.py | `unit/auth/test_password_policy.py`, `api/auth/test_registration.py` (breached list; production list awaits owner approval) |
+| PWD-05 |  | Verified | auth/password_policy.py | `unit/auth/test_password_policy.py`, `api/auth/test_registration.py` (breached list), `unit/auth/test_password_policy.py::test_the_shipped_blocklist_loads_and_is_filtered` (shipped SecLists list, PR #15) |
 | PWD-07 |  | Verified | auth/password_policy.py | api/auth/test_registration.py |
 | SEC-AUTHZ-01 |  | Verified | — | Every query scoped by `user_id`; isolation tests in every feature suite (AC-03) |
 | SEC-AUTHZ-03 |  | Verified | — | Token required on every non-public route; 401 tests per feature |
