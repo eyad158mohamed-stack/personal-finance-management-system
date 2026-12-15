@@ -18,7 +18,8 @@ has its own record in this folder (`task-NN-*.md`) with design sources, tests an
 | 10 | Categories, reassignment on delete | `feat/task-10-categories` | into `feat/task-09-rate-limits-reset` | Open, awaiting owner |
 | 11 | Transactions | `feat/task-11-transactions` | into `feat/task-10-categories` | Open, awaiting owner |
 | 12 | Transfers | `feat/task-12-transfers` | into `feat/task-11-transactions` | Open, awaiting owner |
-| 13 to 14 | Budgets, reports | — | — | Not started |
+| 13 | Budgets, budget copy (ADR-0035) | `feat/task-13-budgets` | into `feat/task-12-transfers` | Open, awaiting owner |
+| 14 | Reports and dashboard | — | — | Not started |
 
 Tasks 15 and 16 are outside this phase's scope.
 
