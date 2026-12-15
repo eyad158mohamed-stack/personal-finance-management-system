@@ -2,6 +2,8 @@
 # .env, tests, docs and caches, stays out.
 *
 !app/
+!alembic/
+!alembic.ini
 !pyproject.toml
 !uv.lock
 !.python-version

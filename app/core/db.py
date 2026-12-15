@@ -8,13 +8,26 @@
 """
 
 import logging
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, NoReturn
 
 from fastapi import Depends, Request
-from sqlalchemy import Engine, MetaData, create_engine
-from sqlalchemy.orm import DeclarativeBase, Session
+from sqlalchemy import (
+    CHAR,
+    CheckConstraint,
+    DateTime,
+    Engine,
+    MetaData,
+    Numeric,
+    create_engine,
+    func,
+    text,
+)
+from sqlalchemy.orm import DeclarativeBase, Session, mapped_column
 
 from app.core.config import Settings
 
@@ -31,9 +44,23 @@ NAMING_CONVENTION = {
 
 
 class Base(DeclarativeBase):
-    """Declarative base every model imports (ADR-0019 item 2). No tables in Task 3."""
+    """Declarative base every model imports (ADR-0019 item 2)."""
 
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+# Column types shared by the models (D3 §1.3).
+UuidPk = Annotated[
+    uuid.UUID, mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
+]
+Timestamp = Annotated[datetime, mapped_column(DateTime(timezone=True), server_default=func.now())]
+CurrencyCode = Annotated[str, mapped_column(CHAR(3))]
+MoneyValue = Annotated[Decimal, mapped_column(Numeric(14, 2))]  # D3 §1.4: never float
+
+
+def currency_format_check(column: str = "currency") -> CheckConstraint:
+    """D3 C-21: upper-case three letters; the allow-list is the application's (DP-05)."""
+    return CheckConstraint(f"{column} ~ '^[A-Z]{{3}}$'", name=f"{column}_format")
 
 
 class TransactionUsageError(RuntimeError):

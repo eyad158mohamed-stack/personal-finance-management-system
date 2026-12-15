@@ -1,0 +1,44 @@
+# Phase 3 implementation progress
+
+The single place to see where Phase 3 stands and how to continue it in a new session. Each task
+has its own record in this folder (`task-NN-*.md`) with design sources, tests and audit findings.
+
+## Status
+
+| Task | Scope | Branch | PR | State |
+|---|---|---|---|---|
+| 2 | Project skeleton | `feat/task-02-skeleton` | #1 | Merged |
+| 3 | Core infrastructure | `feat/task-03-core-infrastructure` | #2 | Merged (13a0563) |
+| 4 | Core utilities: currency, clock, money, ISO data | `feat/task-04-core-utilities` | #3 (into `main`) | Open, awaiting owner |
+| 5 | Database schema and seed (Alembic) | `feat/task-05-schema` | into `feat/task-04-core-utilities` | Open, awaiting owner |
+| 6 to 14 | Auth, accounts, categories, transactions, transfers, budgets, reports, operations, hardening | — | — | Not started |
+
+Tasks 15 and 16 are outside this phase's scope.
+
+## Branch strategy
+
+Each task branches from the previous task's branch, and its PR targets that branch, so every
+PR shows only its own diff. When the owner merges a PR into `main`, the next PR is retargeted
+to `main`. No PR is merged without the owner's explicit approval.
+
+## Owner decisions
+
+| Date | Decision | Source |
+|---|---|---|
+| 2026-12-14 | All register recommendations accepted for DR-02, DR-04, DR-05, DR-06, DR-07, DR-09, DR-10, DR-11, DR-12, DR-32 and DR-35 ("accept all recommendations"). DR-08 belongs to Task 15. | Project chat reply |
+
+## Open owner notes
+
+- Task 5 finding F-5: D3 §7.2's claim that `RESTRICT` keys break user deletion does not hold on PostgreSQL 16.16 for the T-DEL-1 data. The schema follows D3 (`NO ACTION`); only D3's wording is affected. D3 was not edited.
+
+## How to run the checks locally
+
+```
+export UV_PYTHON=3.12
+export PFMS_TEST_DATABASE_URL=postgresql+psycopg://pfms:pfms_dev_only@127.0.0.1:5432/pfms
+docker compose up -d db
+uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
+uv run pytest --cov=app --cov-branch --cov-fail-under=85
+```
+
+The test session migrates the test database itself (`alembic upgrade head`).

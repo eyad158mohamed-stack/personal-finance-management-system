@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_session
 from app.core.logging import JsonFormatter
 from app.main import create_app
-from tests.support import TEST_DATABASE_URL, make_settings
+from tests.support import TEST_DATABASE_URL, make_settings, migrate
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -31,11 +31,22 @@ def pytest_configure(config: pytest.Config) -> None:
         )
 
 
-@pytest.fixture
-def database_url() -> str:
+@pytest.fixture(scope="session")
+def migrated_database_url() -> str:
+    """D8 §3.1 item 1: `alembic upgrade head` once per session, seed included."""
     if TEST_DATABASE_URL is None:
         pytest.skip("PFMS_TEST_DATABASE_URL not set (start the Compose db service)")
+    engine = create_engine(TEST_DATABASE_URL)
+    try:
+        migrate(engine)
+    finally:
+        engine.dispose()
     return TEST_DATABASE_URL
+
+
+@pytest.fixture
+def database_url(migrated_database_url: str) -> str:
+    return migrated_database_url
 
 
 @pytest.fixture
@@ -140,8 +151,8 @@ def rollback_app(database_url: str, rollback_session: Session) -> FastAPI:
 
 @pytest.fixture
 def scratch_table(db_engine: Engine) -> Iterator[str]:
-    """D8 §3.2 stand-in until Alembic exists (handoff Task 5): a committed table unique to the
-    test, with a named unique constraint, dropped afterwards."""
+    """A committed table unique to the test, with a named unique constraint, dropped
+    afterwards: infrastructure tests use it so they never depend on a feature table."""
     name = f"t3_scratch_{uuid.uuid4().hex[:12]}"
     with db_engine.begin() as connection:
         connection.execute(
