@@ -4,8 +4,8 @@
 |---|---|
 | Document | Consolidated register of every unresolved or recently resolved architecture item |
 | Phase | 2: System Architecture (completion) |
-| Version | 0.1 r6 |
-| Status | **Approved** by the owner on 2026-12-14 (DR-45). Items marked Accepted below were decided by the owner on 2026-12-14, and DR-46 is marked Completed; every other recommendation stays Proposed until the owner approves it. Nothing here changes an approved document or an accepted ADR. |
+| Version | 0.1 r7 |
+| Status | **Approved** by the owner on 2026-12-14 (DR-45). Items marked Accepted below were decided by the owner on 2026-12-14 or 2026-12-15, and DR-46 is marked Completed; every other recommendation stays Proposed until the owner approves it. Nothing here changes an approved document or an accepted ADR. |
 | Date | 2026-12-13 |
 | Sources searched | SRS v0.3; register v1.1; architecture proposal v0.3; D1 v0.2; D2 v0.6 and v0.7 r2 (§11, §12, §12.1); D3 v0.8 r1 (§14.3); D4 scope v0.7, D4 v0.2 (§6.3), decision report; governance report v0.4; ADR-0000 to ADR-0033; D5 to D10 v0.1 |
 
@@ -38,7 +38,7 @@
 - **Trade-off.** Works when the access token has expired; anyone holding the refresh token can already use it, so requiring an access token adds no protection. Against: a stolen refresh token can sign the session out (it could also rotate it).
 - **Affects.** D5 E-05; D2 §7.2 class unchanged; D4 SD-08; AC-02.
 - **Exact wording.** "Sign-out accepts only the refresh token in the JSON body and returns 204, also when the token is unknown, used or expired."
-- **Before.** Task 8 (sign-in, refresh, sign-out). **Status:** Proposed.
+- **Before.** Task 8 (sign-in, refresh, sign-out). **Status:** Accepted by the owner on 2026-12-14 ("accept all recommendations").
 
 ### DR-03 Deadlock and serialisation failures (ADR-0024 item 13, Q-3)
 
@@ -54,7 +54,7 @@
 - **Trade-off.** Signals a domain limit rather than a server fault (500) and is testable; for a parameterless GET a client cannot fix it, but the range (10^18) is unreachable at SRS scale (50,000 × 10^12 = 5 × 10^16).
 - **Affects.** D3 §5.3, F-04; D2 §4.3 item 4; D5 §4.1; D6 §5; D8 T-AGG-2.
 - **Exact wording.** "An aggregate whose absolute value exceeds 999,999,999,999,999,999.99 returns 422 with code `aggregate_out_of_range`."
-- **Before.** Task 6 (accounts: first balance aggregate). **Status:** Proposed.
+- **Before.** Task 6 (accounts: first balance aggregate). **Status:** Accepted by the owner on 2026-12-14 ("accept all recommendations").
 
 ### DR-05 Empty PATCH response
 
@@ -62,7 +62,7 @@
 - **Trade-off.** Matches ADR-0033 r2 and treats `{}` as a valid no-op; the alternative 422 would reject a harmless request and differ from a same-value body.
 - **Affects.** D5 G-11; ADR-0033 r2 item 2; D8 T-API-8.
 - **Exact wording.** "`PATCH` with an empty object returns 200 with the resource as stored and writes nothing."
-- **Before.** Task 6 (accounts: first partial update). **Status:** Proposed.
+- **Before.** Task 6 (accounts: first partial update). **Status:** Accepted by the owner on 2026-12-14 ("accept all recommendations").
 
 ### DR-06 Client address for `reset_complete_ip` (D3 F-08, ADR-0023 item 13)
 
@@ -70,7 +70,7 @@
 - **Trade-off.** /64 grouping stops one subscriber rotating addresses but groups the members of one /64; the `unknown` bucket is shared, which only happens in tests or misconfiguration.
 - **Affects.** D6 §3.6; D7 §2, §7; D8 T-IP-1.
 - **Exact wording.** D6 §3.6 "Client address" steps 1 to 4.
-- **Before.** Task 9 (rate limits, password reset, user deletion). **Status:** Proposed.
+- **Before.** Task 9 (rate limits, password reset, user deletion). **Status:** Accepted by the owner on 2026-12-14 ("accept all recommendations").
 
 ### DR-07 Rate-limit values for reset completion (ADR-0023 item 4)
 
@@ -78,7 +78,7 @@
 - **Trade-off.** 20 per address leaves room for several users behind one NAT while still limiting token guessing (tokens have 256 bits, so guessing is infeasible anyway; the limit mainly stops abuse).
 - **Affects.** D6 §2.2; D7 §9.2 overlap period (longest window 1 hour); D8 T-S2.
 - **Exact wording.** The four default rows of D6 §2.2.
-- **Before.** Task 9 (rate limits, password reset, user deletion). **Status:** Proposed.
+- **Before.** Task 9 (rate limits, password reset, user deletion). **Status:** Accepted by the owner on 2026-12-14 ("accept all recommendations").
 
 ### DR-08 Budget-copy concurrency (FR-BUD-06; ADR-0024 Consequences; D3 F-10)
 
@@ -86,7 +86,7 @@
 - **Trade-off.** Follows the ADR-0024 order and never locks existing budgets; a copy racing a deletion of the same category may skip that category, which matches "skip" semantics. Alternative (lock target budgets) adds locks with no benefit.
 - **Affects.** ADR-0024 (complement); D3 F-10; D5 E-39; D6 §4.5; D8 T-BUD-COPY-1 to 3.
 - **Exact wording.** D6 §4.5 steps 1 to 4.
-- **Before.** FR-BUD-06 task only (Should); not needed if FR-BUD-06 is not delivered (DR-44). **Status:** Proposed.
+- **Before.** FR-BUD-06 task only (Should); not needed if FR-BUD-06 is not delivered (DR-44). **Status:** Accepted by the owner on 2026-12-15; recorded as ADR-0035.
 
 ### DR-09 Transfer legs in the API (D2 Q-02)
 
@@ -94,7 +94,7 @@
 - **Trade-off.** Keeps `ledger` internal (ADR-0015) and the contract small; a later version can add legs without breaking clients.
 - **Affects.** D2 Q-02; D5 §6.4.
 - **Exact wording.** "Transfer responses never include leg IDs or leg rows."
-- **Before.** Task 12 (transfers). **Status:** Proposed.
+- **Before.** Task 12 (transfers). **Status:** Accepted by the owner on 2026-12-14 ("accept all recommendations").
 
 ### DR-10 System or foreign category named in a rename or delete (ADR-0026 item 5, OD-6)
 
@@ -102,7 +102,7 @@
 - **Trade-off.** No extra query and consistent with ADR-0024 ("0 rows gives 404"); against: a client sees 404 for a category it can read. A 403 would need a second read and a reading of ADR-0024 the owner has not made.
 - **Affects.** D5 §4.2, E-32, E-33; AC-07 ("the system refuses"); D8 T-CAT-13.
 - **Exact wording.** "Renaming or deleting a system category, or naming another user's category, returns 404 `category_not_found`."
-- **Before.** Task 10 (categories). **Status:** Proposed.
+- **Before.** Task 10 (categories). **Status:** Accepted by the owner on 2026-12-14 ("accept all recommendations").
 
 ### DR-11 `updated_at` value source (ADR-0033 item 7)
 
@@ -110,7 +110,7 @@
 - **Trade-off.** Consistent source without clock plumbing, but not monotonic per row: `now()` is the writing transaction's start time, so a transaction that started earlier and waited for the row lock can commit an earlier `updated_at` than the previous writer (D6 §4.3 item 4). `updated_at` is informational and is not used for ordering or concurrency detection. Tests must not assume distinct or monotonic timestamps: they check that every partial-update `UPDATE` sets `updated_at` to the database transaction timestamp (`now()`), and that an empty PATCH issues no `UPDATE` and leaves the value unchanged. Using the injected clock would make `updated_at` and `created_at` come from different sources.
 - **Affects.** D6 §4.3; ADR-0033 item 7.
 - **Exact wording.** "`updated_at` is set to PostgreSQL `now()`, the start timestamp of the current database transaction, in every `UPDATE` of a partial update. An empty PATCH issues no `UPDATE` and leaves `updated_at` unchanged."
-- **Before.** Task 6 (accounts: first partial update). **Status:** Proposed.
+- **Before.** Task 6 (accounts: first partial update). **Status:** Accepted by the owner on 2026-12-14 ("accept all recommendations").
 
 ### DR-12 Bounded lists in reports and dashboard (NFR-PERF-03 vs FR-REP-02, 04, 06)
 
@@ -118,7 +118,7 @@
 - **Trade-off.** Meets "no unbounded list" literally; a client needing every row pages. Real users rarely exceed 100.
 - **Affects.** D5 E-41, E-43, E-44; AC-09 tests.
 - **Exact wording.** D5 §5 row "Bounded lists" and §6.7 notes.
-- **Before.** Task 14 (reports and dashboard). **Status:** Proposed.
+- **Before.** Task 14 (reports and dashboard). **Status:** Accepted by the owner on 2026-12-14 ("accept all recommendations").
 
 ### DR-13 Health endpoints (NFR-REL-06, OD-9)
 
@@ -158,7 +158,7 @@
 - **Trade-off.** A fragment never reaches servers or proxy logs (NFR-OBS-02); clients must read the fragment. A query-string link would leak into access logs.
 - **Affects.** D6 §2.2, §3.7; AC-13.
 - **Exact wording.** D6 §3.7.
-- **Before.** Task 9 (rate limits, password reset, user deletion). **Status:** Proposed.
+- **Before.** Task 9 (rate limits, password reset, user deletion). **Status:** Accepted by the owner on 2026-12-14 ("accept all recommendations").
 
 ### DR-35 Argon2id parameters (SEC-AUTH-01)
 
@@ -166,7 +166,7 @@
 - **Trade-off.** Bounded memory (about 760 MiB worst case at 40 threads, inside 2 GB); stronger settings (46 MiB) would risk memory under concurrent sign-ins.
 - **Affects.** D6 §2.2, §3.2.
 - **Exact wording.** D6 §3.2 "Hashing" row.
-- **Before.** Task 7 (registration: password policy and hashing). **Status:** Proposed.
+- **Before.** Task 7 (registration: password policy and hashing). **Status:** Accepted by the owner on 2026-12-14 ("accept all recommendations").
 
 ### DR-45 Approve the Phase 2 completion documents
 
@@ -275,3 +275,4 @@
 | 0.1 r4 | 2026-12-13 | DR-05 (trade-off, Affects) and DR-45 (approval list) now cite ADR-0033 r2. No decision or status changed. Proposed. |
 | 0.1 r5 | 2026-12-14 | Owner decisions of 2026-12-14 recorded: DR-45 approved; DR-01 accepted (ADR-0033 r2 Accepted); DR-50 accepted (ADR-0034 created, Accepted); DR-03, DR-13, DR-14, DR-19, DR-20 accepted as recommended. Register Approved. No other item changed. |
 | 0.1 r6 | 2026-12-14 | Owner decisions of 2026-12-14 recorded: DR-46 completed (Phase 2 baseline commit f6458dd on `docs/phase2-baseline`); DR-47 accepted as recommended. No other item changed. |
+| 0.1 r7 | 2026-12-15 | Owner decisions recorded: DR-02, 04, 05, 06, 07, 09, 10, 11, 12, 32, 35 accepted as recommended on 2026-12-14; DR-08 accepted on 2026-12-15 (ADR-0035). No other item changed. |
