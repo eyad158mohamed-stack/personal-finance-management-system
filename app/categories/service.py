@@ -126,6 +126,13 @@ def delete(
         repository.remove(session, user.user_id, category_id)
 
 
+def try_lock_reference(
+    session: Session, user: UserContext, category_id: uuid.UUID
+) -> Category | None:
+    """As `lock_reference`, but a missing category is `None` (budget copy skips it)."""
+    return repository.lock_visible(session, user.user_id, category_id)
+
+
 def lock_reference(session: Session, user: UserContext, category_id: uuid.UUID) -> Category:
     """For a write that sets a category reference (ADR-0024 item 5): own or system,
     `FOR KEY SHARE`; a category being deleted makes this wait, then 404."""

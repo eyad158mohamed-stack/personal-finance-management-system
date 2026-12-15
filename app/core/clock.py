@@ -5,13 +5,14 @@ Every business time check reads an injected `Clock`, never `datetime.now()`, so 
 user's IANA time zone.
 """
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from typing import Annotated, Protocol
 from zoneinfo import ZoneInfo, available_timezones
 
 from fastapi import Depends, Request
-from pydantic import AfterValidator, PlainSerializer, WithJsonSchema
+from pydantic import AfterValidator, PlainSerializer, PlainValidator, WithJsonSchema
 from pydantic_core import PydanticCustomError
 
 
@@ -67,6 +68,30 @@ def add_months(month: date, months: int) -> date:
     """First day of the month `months` after (or before, if negative) `month`."""
     index = month.year * 12 + month.month - 1 + months
     return date(index // 12, index % 12 + 1, 1)
+
+
+_MONTH = re.compile(r"^([0-9]{4})-(0[1-9]|1[0-2])$")
+
+
+def parse_month(value: object) -> date:
+    """D5 G-6: a budget month is `YYYY-MM`, held as its first day (D3 C-11). A first-day
+    `date` (from the database, never from JSON) passes through."""
+    if isinstance(value, date) and not isinstance(value, datetime) and value.day == 1:
+        return value
+    match = _MONTH.fullmatch(value) if isinstance(value, str) else None
+    if match is None or int(match[1]) < 1:
+        raise PydanticCustomError("month", "Use a month in the form YYYY-MM.")
+    return date(int(match[1]), int(match[2]), 1)
+
+
+Month = Annotated[
+    date,
+    PlainValidator(parse_month),
+    PlainSerializer(lambda value: value.strftime("%Y-%m"), return_type=str, when_used="json"),
+    WithJsonSchema(
+        {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$", "examples": ["2026-03"]}
+    ),
+]
 
 
 def _check_time_zone(value: str) -> str:
