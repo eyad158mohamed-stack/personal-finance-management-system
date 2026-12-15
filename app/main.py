@@ -15,6 +15,8 @@ from app.accounts.router import router as accounts_router
 from app.auth import password_policy
 from app.auth.router import auth_router, users_router
 from app.auth.service import Credentials
+from app.budgets import service as budgets
+from app.categories.router import router as categories_router
 from app.core import health
 from app.core.clock import SystemClock
 from app.core.config import Settings, load_settings
@@ -26,6 +28,7 @@ from app.core.http import build_middleware, reject_unknown_query_parameters, req
 from app.core.logging import configure_logging
 from app.core.rate_limit import RateLimiter
 from app.core.security import KeyRing, make_password_hasher
+from app.ledger import service as ledger
 
 
 @asynccontextmanager
@@ -55,6 +58,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.key_ring = KeyRing.from_settings(settings)  # D6 §2.3 step 4
     app.state.rate_limiter = RateLimiter.from_settings(settings)
     app.state.email_sender = build_email_sender(settings)
+    # ADR-0018 item 3: the category reference holders, entries first, then budgets.
+    app.state.category_references = (ledger.CategoryReferences(), budgets.CategoryReferences())
     hasher = make_password_hasher(settings)
     app.state.credentials = Credentials(  # D6 §3.2; ADR-0029 item 7: a bad file stops startup
         hasher=hasher,
@@ -68,4 +73,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(users_router)
     app.include_router(accounts_router)
+    app.include_router(categories_router)
     return app
