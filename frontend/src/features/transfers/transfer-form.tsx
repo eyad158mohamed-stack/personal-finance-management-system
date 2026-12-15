@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { LookupsGate } from "@/components/lookups-gate";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -63,7 +64,11 @@ export function TransferFormDialog({
             : "Move money between two of your accounts in the same currency. It is not counted as income or spending."
         }
       >
-        {open ? <TransferForm transfer={transfer} onDone={() => onOpenChange(false)} /> : null}
+        {open ? (
+          <LookupsGate>
+            <TransferForm transfer={transfer} onDone={() => onOpenChange(false)} />
+          </LookupsGate>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { LookupsGate } from "@/components/lookups-gate";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -66,12 +67,14 @@ export function TransactionFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title={transaction ? "Edit transaction" : "New transaction"}>
         {open ? (
-          <TransactionForm
-            transaction={transaction}
-            initialType={initialType}
-            initialAccountId={initialAccountId}
-            onDone={() => onOpenChange(false)}
-          />
+          <LookupsGate>
+            <TransactionForm
+              transaction={transaction}
+              initialType={initialType}
+              initialAccountId={initialAccountId}
+              onDone={() => onOpenChange(false)}
+            />
+          </LookupsGate>
         ) : null}
       </DialogContent>
     </Dialog>
