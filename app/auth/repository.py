@@ -1,12 +1,13 @@
 """User persistence for `auth` (ADR-0016). Repositories never commit (ADR-0020)."""
 
 import uuid
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
-from app.auth.models import User
+from app.auth.models import PasswordResetToken, RefreshToken, TokenFamily, User
 
 
 def get_user(session: Session, user_id: uuid.UUID, *, key_share: bool = False) -> User | None:
@@ -46,3 +47,90 @@ def update_user(session: Session, user_id: uuid.UUID, changes: dict[str, Any]) -
         .execution_options(populate_existing=True)
     )
     return session.scalars(statement).one_or_none()
+
+
+def find_user_by_email(session: Session, email: str) -> User | None:
+    return session.scalars(select(User).where(User.email == email)).one_or_none()
+
+
+def lock_user(session: Session, user_id: uuid.UUID, *, share: bool) -> User | None:
+    """ADR-0005 rules 24, 25: `FOR SHARE` for sign-in, `FOR UPDATE` for a password change.
+    Always re-reads the row (the stored hash is compared against a copy)."""
+    statement = (
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update(read=share)
+        .execution_options(populate_existing=True)
+    )
+    return session.scalars(statement).one_or_none()
+
+
+def set_password_hash(session: Session, user_id: uuid.UUID, password_hash: str) -> None:
+    session.execute(
+        update(User)
+        .where(User.id == user_id)
+        .values(password_hash=password_hash, updated_at=func.now())
+    )
+
+
+def add_family(session: Session, user_id: uuid.UUID, now: datetime) -> uuid.UUID:
+    family_id: uuid.UUID = session.scalars(
+        insert(TokenFamily).values(user_id=user_id, created_at=now).returning(TokenFamily.id)
+    ).one()
+    return family_id
+
+
+def add_refresh_token(
+    session: Session, family_id: uuid.UUID, token_hash: bytes, now: datetime, expires_at: datetime
+) -> None:
+    session.execute(
+        insert(RefreshToken).values(
+            family_id=family_id, token_hash=token_hash, created_at=now, expires_at=expires_at
+        )
+    )
+
+
+def find_refresh_token(session: Session, token_hash: bytes) -> RefreshToken | None:
+    """Unlocked lookup (ADR-0005 rule 15 (a)); read again after the family lock."""
+    statement = (
+        select(RefreshToken)
+        .where(RefreshToken.token_hash == token_hash)
+        .execution_options(populate_existing=True)
+    )
+    return session.scalars(statement).one_or_none()
+
+
+def lock_family(session: Session, family_id: uuid.UUID) -> TokenFamily | None:
+    """ADR-0005 rule 13: every rotation, revocation or classification locks the family."""
+    statement = (
+        select(TokenFamily)
+        .where(TokenFamily.id == family_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return session.scalars(statement).one_or_none()
+
+
+def mark_used(session: Session, token_id: uuid.UUID, now: datetime) -> None:
+    session.execute(update(RefreshToken).where(RefreshToken.id == token_id).values(used_at=now))
+
+
+def revoke_family(session: Session, family_id: uuid.UUID, now: datetime) -> None:
+    session.execute(
+        update(TokenFamily)
+        .where(TokenFamily.id == family_id, TokenFamily.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+
+
+def revoke_all_families(session: Session, user_id: uuid.UUID, now: datetime) -> None:
+    """ADR-0005 rule 24 (b); runs under the user FOR UPDATE lock."""
+    session.execute(
+        update(TokenFamily)
+        .where(TokenFamily.user_id == user_id, TokenFamily.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+
+
+def delete_reset_tokens(session: Session, user_id: uuid.UUID) -> None:
+    session.execute(delete(PasswordResetToken).where(PasswordResetToken.user_id == user_id))

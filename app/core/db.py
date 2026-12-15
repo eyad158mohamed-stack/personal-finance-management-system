@@ -7,6 +7,7 @@
   transaction and never opens `transaction` itself (rules 5 and 6).
 """
 
+import functools
 import logging
 import uuid
 from collections.abc import Callable, Iterator
@@ -152,11 +153,12 @@ def assert_no_transaction(session: Session) -> None:
 
 
 SecurityStateAction = Callable[[Session], None]
-_ALLOWLISTED_ACTIONS: set[SecurityStateAction] = set()
+_ALLOWLISTED_ACTIONS: set[Callable[..., None]] = set()
 
 
-def allowlisted_security_state(action: SecurityStateAction) -> SecurityStateAction:
-    """Mark one of the ADR-0021 item 1 updates (S1 to S3). Adding one needs a new ADR."""
+def allowlisted_security_state[F: Callable[..., None]](action: F) -> F:
+    """Mark one of the ADR-0021 item 1 updates (S1 to S3). Adding one needs a new ADR.
+    Its arguments, if any, are bound with `functools.partial`; the Session comes last."""
     _ALLOWLISTED_ACTIONS.add(action)
     return action
 
@@ -170,7 +172,8 @@ def persist_security_state_then_raise(
     A failure in (b) or (c) rolls back and propagates, so the client gets a generic 500
     (item 6) and never an error that claims state was recorded.
     """
-    if action not in _ALLOWLISTED_ACTIONS:
+    target = action.func if isinstance(action, functools.partial) else action
+    if target not in _ALLOWLISTED_ACTIONS:
         raise TransactionUsageError("security-state action is not allowlisted (ADR-0021)")
     session.rollback()
     try:

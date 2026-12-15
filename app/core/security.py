@@ -5,6 +5,9 @@ by the `kid` header. Every verification failure raises the same AuthenticationFa
 401 never says why (rule 6).
 """
 
+import base64
+import hashlib
+import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -90,3 +93,20 @@ def make_password_hasher(settings: Settings) -> PasswordHasher:
         parallelism=settings.argon2_parallelism,
         type=Type.ID,
     )
+
+
+def new_opaque_token() -> tuple[str, bytes]:
+    """D6 §3.5: 256 random bits, sent as base64url without padding (43 characters), stored
+    only as SHA-256 of the raw bytes. Returns (token for the client, hash to store)."""
+    raw = secrets.token_bytes(32)
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode(), hashlib.sha256(raw).digest()
+
+
+def opaque_token_hash(token: str) -> bytes:
+    """The stored-hash form of a submitted token. One that does not decode is hashed anyway
+    and simply matches no row: no special error, no timing branch (D6 §3.5)."""
+    try:
+        raw = base64.b64decode(token + "=" * (-len(token) % 4), altchars=b"-_", validate=True)
+    except ValueError:
+        raw = token.encode()
+    return hashlib.sha256(raw).digest()
