@@ -6,7 +6,7 @@ Scope (handoff §G): budget copy and the currency suggestion (DR-08, DR-44).
 |---|---|---|---|
 | Budget copy | FR-BUD-06 (Should) | Built in Task 13 with the owner's DR-08 answer; ADR-0035; `POST /api/v1/budgets/copy` | Done (PR #12) |
 | Currency suggestion | FR-AUTH-12 (Should), RC-02-AC4, RC-02-AC9 | E-02 `GET /api/v1/auth/currency-suggestion?country=..` in `app/auth/router.py` | Done (this task) |
-| Upcoming-budget dashboard block | FR-REP-06 (Should) | Built in Task 14 | Done (PR #13) |
+| Dashboard | FR-REP-06 (Should) | E-44, built in Task 14 | Done (PR #13) |
 
 ## Design
 
