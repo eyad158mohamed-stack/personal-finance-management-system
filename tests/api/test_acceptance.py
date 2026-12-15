@@ -35,8 +35,9 @@ def ok(response: Any, status: int = 200) -> dict[str, Any]:
 
 
 def account(client: TestClient, opening: str = "0.00", currency: str = "EGP") -> str:
-    body = ok(client.post("/api/v1/accounts", json={"name": uuid.uuid4().hex[:8], "type": "checking",
-              "currency": currency, "opening_balance": opening}), 201)  # fmt: skip
+    payload = {"name": uuid.uuid4().hex[:8], "type": "checking", "currency": currency,
+               "opening_balance": opening}  # fmt: skip
+    body = ok(client.post("/api/v1/accounts", json=payload), 201)
     return str(body["id"])
 
 
