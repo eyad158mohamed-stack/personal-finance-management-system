@@ -21,10 +21,11 @@ has its own record in this folder (`task-NN-*.md`) with design sources, tests an
 | 13 | Budgets, budget copy (ADR-0035) | `feat/task-13-budgets` | into `feat/task-12-transfers` | Merged 2026-12-15 |
 | 14 | Reports and dashboard | `feat/task-14-reports` | into `feat/task-13-budgets` | Merged 2026-12-15 |
 | Audit | Acceptance audit: CI jobs 4 and 6, acceptance tests, traceability, final report | `chore/acceptance-audit` | into `feat/task-14-reports` | Merged 2026-12-15 |
-| List | Breached-password list, Compose smoke test in CI | `feat/breached-password-list` | #15 | Open |
-| 15 | Should items: currency suggestion E-02 (budget copy done in 13) | `feat/task-15-currency-suggestion` | into `main` | Open |
+| List | Breached-password list, Compose smoke test in CI | `feat/breached-password-list` | #15 | Merged 2026-12-15 |
+| 15 | Should items: currency suggestion E-02 (budget copy done in 13) | `feat/task-15-currency-suggestion` | #16 | Merged 2026-12-15 |
+| 16 | Concurrency suite, performance check, release checklist | `feat/task-16-concurrency` | #17 | Merged 2026-12-15 |
 
-Tasks 15 and 16 were approved on 2026-12-15 ("do all left"). The final audit is in `final-delivery-report.md` and `traceability.md`.
+All Phase 3 tasks are merged. The final audit is in `final-delivery-report.md` (with its Tasks 15 and 16 addendum) and `traceability.md`. What is left before v1.0 is the owner's part of [`release-checklist.md`](release-checklist.md).
 
 ## Branch strategy
 
@@ -38,6 +39,7 @@ to `main`. No PR is merged without the owner's explicit approval.
 |---|---|---|
 | 2026-12-14 | All register recommendations accepted for DR-02, DR-04, DR-05, DR-06, DR-07, DR-09, DR-10, DR-11, DR-12, DR-32 and DR-35 ("accept all recommendations"). | Project chat reply |
 | 2026-12-15 | "do all left": download the SecLists breached-password list, merge PRs #3 to #14 in order, then Tasks 15 and 16. | Project chat reply |
+| 2026-12-15 | "check everything and merge everything left if all is complete": PRs #15, #16 and #17 merged in order after CI. | Project chat reply |
 | 2026-12-15 | DR-08 budget copy: "do what you see better". Built in Task 13 and recorded as ADR-0035. | Project chat reply |
 
 ## Open owner notes
