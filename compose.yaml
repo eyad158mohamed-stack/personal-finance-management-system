@@ -49,6 +49,8 @@ services:
       PFMS_SMTP_HOST: mailpit
       PFMS_SMTP_PORT: "1025"
       PFMS_SMTP_STARTTLS: "false"
+      # Reset emails link to the local frontend (frontend/, `npm run dev`); token in the fragment.
+      PFMS_PASSWORD_RESET_URL: http://127.0.0.1:5173/reset-password
     ports:
       - "127.0.0.1:8000:8000"
 

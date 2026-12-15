@@ -1,4 +1,6 @@
-# Render Blueprint for the free demo deployment (see docs/deployment/render.md).
+# Describes the free demo deployment (see docs/deployment/render.md). The live resources were
+# created by hand in the dashboard; do NOT sync this as a Blueprint (it could create a second
+# pfms-db). docs/frontend/deployment.md lists the manual steps for pfms-web.
 # Free plans only. Not production: the free database expires 30 days after creation and has
 # no backups, so it holds dummy data only.
 services:
@@ -34,6 +36,55 @@ services:
       # Render's proxy connects from its private network; trust it for X-Forwarded-For.
       - key: PFMS_TRUSTED_PROXIES
         value: 10.0.0.0/8
+      # The browser client below calls the API cross-origin. Must equal the static site's real
+      # URL (Render appends a suffix when the name is taken); see docs/frontend/deployment.md.
+      - key: PFMS_CORS_ORIGINS
+        value: https://pfms-web.onrender.com
+
+  # Browser client (frontend/). Static sites are free on Render; served over HTTPS by Render's CDN.
+  - type: web
+    name: pfms-web
+    runtime: static
+    rootDir: frontend
+    branch: main
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    buildFilter:
+      paths:
+        - frontend/**
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Baked into the bundle at build time; public by nature (no secrets here).
+      - key: VITE_API_BASE_URL
+        value: https://pfms-api-2kev.onrender.com
+      # The demo API keeps email in memory, so the forgot-password page says no email will arrive.
+      - key: VITE_RESET_EMAIL_DISABLED
+        value: "true"
+    routes:
+      # Single-page app: unknown paths serve index.html and the client router takes over.
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://pfms-api-2kev.onrender.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=(), payment=()
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
 
 databases:
   - name: pfms-db
