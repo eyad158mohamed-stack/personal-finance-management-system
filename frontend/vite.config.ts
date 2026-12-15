@@ -26,6 +26,8 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
       exclude: ["src/test/**", "src/**/*.test.*", "src/main.tsx"],
+      // Floor against regressions; pages are mostly covered by the Playwright journey instead.
+      thresholds: { lines: 40, statements: 40 },
     },
   },
 });
