@@ -20,8 +20,9 @@ has its own record in this folder (`task-NN-*.md`) with design sources, tests an
 | 12 | Transfers | `feat/task-12-transfers` | into `feat/task-11-transactions` | Open, awaiting owner |
 | 13 | Budgets, budget copy (ADR-0035) | `feat/task-13-budgets` | into `feat/task-12-transfers` | Open, awaiting owner |
 | 14 | Reports and dashboard | `feat/task-14-reports` | into `feat/task-13-budgets` | Open, awaiting owner |
+| Audit | Acceptance audit: CI jobs 4 and 6, acceptance tests, traceability, final report | `chore/acceptance-audit` | into `feat/task-14-reports` | Open, awaiting owner |
 
-Tasks 15 and 16 are outside this phase's scope.
+Tasks 15 and 16 are outside this phase's scope. The final audit is in `final-delivery-report.md` and `traceability.md`.
 
 ## Branch strategy
 
@@ -33,9 +34,12 @@ to `main`. No PR is merged without the owner's explicit approval.
 
 | Date | Decision | Source |
 |---|---|---|
-| 2026-12-14 | All register recommendations accepted for DR-02, DR-04, DR-05, DR-06, DR-07, DR-09, DR-10, DR-11, DR-12, DR-32 and DR-35 ("accept all recommendations"). DR-08 belongs to Task 15. | Project chat reply |
+| 2026-12-14 | All register recommendations accepted for DR-02, DR-04, DR-05, DR-06, DR-07, DR-09, DR-10, DR-11, DR-12, DR-32 and DR-35 ("accept all recommendations"). | Project chat reply |
+| 2026-12-15 | DR-08 budget copy: "do what you see better". Built in Task 13 and recorded as ADR-0035. | Project chat reply |
 
 ## Open owner notes
+
+- Task 7: approval to download the bundled breached-password list (SecLists). Until it is in `app/auth/data/breached-passwords.txt`, the application refuses to start outside the test suite, which uses its own small list.
 
 - Task 5 finding F-5: D3 §7.2's claim that `RESTRICT` keys break user deletion does not hold on PostgreSQL 16.16 for the T-DEL-1 data. The schema follows D3 (`NO ACTION`); only D3's wording is affected. D3 was not edited.
 

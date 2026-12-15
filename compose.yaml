@@ -1,4 +1,4 @@
-# Local development (D7 §4). mailpit joins with the password-reset task.
+# Local development (D7 §4): PostgreSQL, the one-off migration, the API and Mailpit.
 name: pfms
 
 services:
@@ -35,6 +35,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      mailpit:
+        condition: service_started
     environment:
       PFMS_ENVIRONMENT: development
       PFMS_DATABASE_URL: postgresql+psycopg://pfms:pfms_dev_only@db:5432/pfms
@@ -42,8 +44,19 @@ services:
       PFMS_JWT_CURRENT_KID: dev1
       PFMS_JWT_CURRENT_KEY: pfms-development-jwt-key-not-for-production-use
       PFMS_RL_KEY_CURRENT: pfms-development-rate-limit-key-not-for-production
+      # Reset emails go to Mailpit (FR-AUTH-11); production refuses this host (D6 §9).
+      PFMS_EMAIL_BACKEND: smtp
+      PFMS_SMTP_HOST: mailpit
+      PFMS_SMTP_PORT: "1025"
+      PFMS_SMTP_STARTTLS: "false"
     ports:
       - "127.0.0.1:8000:8000"
+
+  # Development-only mail catcher (D7 §4); web UI on http://127.0.0.1:8025.
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:8025:8025"
 
 volumes:
   pgdata:
