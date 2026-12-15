@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings, SettingsError, get_settings
 from app.main import create_app
+from tests.support import TEST_JWT_KEY, TEST_JWT_KID
 
 pytestmark = pytest.mark.startup
 
@@ -25,6 +26,8 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
             monkeypatch.delenv(name)
     monkeypatch.setenv("PFMS_ENVIRONMENT", "test")
     monkeypatch.setenv("PFMS_DATABASE_URL", FAKE_DB_URL)
+    monkeypatch.setenv("PFMS_JWT_CURRENT_KID", TEST_JWT_KID)
+    monkeypatch.setenv("PFMS_JWT_CURRENT_KEY", TEST_JWT_KEY)
 
 
 def test_create_app_reads_settings_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -58,6 +61,8 @@ def test_invalid_settings_stop_the_process_with_a_sanitized_log_line() -> None:
         "PFMS_ENVIRONMENT": "production",
         "PFMS_DATABASE_URL": FAKE_DB_URL,
         "PFMS_CORS_ORIGINS": "*",
+        "PFMS_JWT_CURRENT_KID": TEST_JWT_KID,
+        "PFMS_JWT_CURRENT_KEY": TEST_JWT_KEY,
     }
 
     result = subprocess.run(  # noqa: S603 - fixed argv, no shell

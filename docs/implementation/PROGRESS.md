@@ -11,7 +11,8 @@ has its own record in this folder (`task-NN-*.md`) with design sources, tests an
 | 3 | Core infrastructure | `feat/task-03-core-infrastructure` | #2 | Merged (13a0563) |
 | 4 | Core utilities: currency, clock, money, ISO data | `feat/task-04-core-utilities` | #3 (into `main`) | Open, awaiting owner |
 | 5 | Database schema and seed (Alembic) | `feat/task-05-schema` | into `feat/task-04-core-utilities` | Open, awaiting owner |
-| 6 to 14 | Auth, accounts, categories, transactions, transfers, budgets, reports, operations, hardening | — | — | Not started |
+| 6 | Accounts, with token verification and `current_user` | `feat/task-06-accounts` | into `feat/task-05-schema` | Open, awaiting owner |
+| 7 to 14 | Registration, sign-in, rate limits and reset, categories, transactions, transfers, budgets, reports | — | — | Not started |
 
 Tasks 15 and 16 are outside this phase's scope.
 

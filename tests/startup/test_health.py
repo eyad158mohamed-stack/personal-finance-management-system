@@ -3,10 +3,10 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.main import create_app
+from tests.support import make_settings as make_test_settings
 
 pytestmark = pytest.mark.startup
 
@@ -19,7 +19,7 @@ TEST_DATABASE_URL = os.environ.get("PFMS_TEST_DATABASE_URL")
 
 
 def make_settings(database_url: str) -> Settings:
-    return Settings(environment="test", database_url=SecretStr(database_url))
+    return make_test_settings(database_url)
 
 
 @pytest.fixture

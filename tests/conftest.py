@@ -15,13 +15,13 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
 from app.core.logging import JsonFormatter
 from app.main import create_app
-from tests.support import TEST_DATABASE_URL, make_settings, migrate
+from tests.support import TEST_DATABASE_URL, bearer, insert_user, make_settings, migrate
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -143,10 +143,50 @@ def rollback_app(database_url: str, rollback_session: Session) -> FastAPI:
     app = create_app(make_settings(database_url))
 
     def session_override() -> Iterator[Session]:
-        yield rollback_session
+        try:
+            yield rollback_session
+        finally:
+            # Like get_session closing at request end: whatever the request left uncommitted
+            # (a read after its commit, say) is rolled back, here only to its savepoint.
+            rollback_session.rollback()
 
     app.dependency_overrides[get_session] = session_override
     return app
+
+
+@pytest.fixture
+def user_id(db_connection: Connection) -> uuid.UUID:
+    """A user inside the rolled-back test transaction."""
+    return insert_user(db_connection)
+
+
+@pytest.fixture
+def user_client(rollback_app: FastAPI, user_id: uuid.UUID) -> Iterator[TestClient]:
+    """A client authenticated as `user_id`, on the rollback-isolated app."""
+    with TestClient(rollback_app, raise_server_exceptions=False, headers=bearer(user_id)) as c:
+        yield c
+
+
+class StatementLog(list[str]):
+    """D8 §3.2: SQL statements in execution order (parameter values are never recorded)."""
+
+    def matching(self, fragment: str) -> list[str]:
+        return [statement for statement in self if fragment in statement]
+
+
+@pytest.fixture
+def statement_log(db_connection: Connection) -> Iterator[StatementLog]:
+    log = StatementLog()
+
+    def record(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        if "SAVEPOINT" not in statement:  # the rollback fixture's own mechanics
+            log.append(" ".join(statement.split()))
+
+    event.listen(db_connection, "before_cursor_execute", record)
+    try:
+        yield log
+    finally:
+        event.remove(db_connection, "before_cursor_execute", record)
 
 
 @pytest.fixture

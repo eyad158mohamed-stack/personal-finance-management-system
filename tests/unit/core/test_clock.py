@@ -74,3 +74,16 @@ def test_month_helpers() -> None:
     assert add_months(date(2026, 1, 1), -1) == date(2025, 12, 1)
     assert add_months(date(2026, 12, 1), 1) == date(2027, 1, 1)
     assert add_months(date(2026, 3, 1), -11) == date(2025, 4, 1)
+
+
+def test_timestamps_are_rfc_3339_utc_with_microseconds() -> None:
+    """D5 G-6."""
+    from datetime import timezone
+
+    from app.core.clock import format_timestamp
+
+    cairo = timezone(timedelta(hours=2))
+    assert format_timestamp(datetime(2026, 12, 13, 12, 15, 30, 123456, tzinfo=cairo)) == (
+        "2026-12-13T10:15:30.123456Z"
+    )
+    assert format_timestamp(datetime(2026, 1, 1, tzinfo=UTC)) == "2026-01-01T00:00:00.000000Z"

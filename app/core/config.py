@@ -170,6 +170,13 @@ class Settings(BaseSettings):
         default_factory=lambda: {"EG": "EGP", "US": "USD", "GB": "GBP", "SA": "SAR", "AE": "AED"}
     )
     fallback_currency: str = "EGP"
+    # Access tokens (ADR-0005 rules 4, 5, 27 to 31; D6 §2.2).
+    jwt_current_kid: str = Field(min_length=1)
+    jwt_current_key: SecretStr
+    jwt_previous_keys: dict[str, SecretStr] = Field(default_factory=dict)
+    jwt_issuer: str = Field(default="pfms", min_length=1)
+    jwt_audience: str = Field(default="pfms-api", min_length=1)
+    jwt_leeway_seconds: int = Field(default=30, ge=0, le=60)
 
     def __init__(self, **values: Any) -> None:
         """Validate, replacing Pydantic's error (which prints input values) with SettingsError.
@@ -276,6 +283,41 @@ class Settings(BaseSettings):
     def _check_fallback(cls, code: str, info: ValidationInfo) -> str:
         allowed = info.data.get("currencies")
         return code if allowed is None else currency.check_fallback(code, allowed)
+
+    @field_validator("jwt_current_key")
+    @classmethod
+    def _check_jwt_key(cls, key: SecretStr, info: ValidationInfo) -> SecretStr:
+        _check_key_length(key)
+        if info.data.get("environment") == "production" and key.get_secret_value() in (
+            DEVELOPMENT_JWT_KEYS
+        ):
+            raise ValueError("a development key is not allowed in production")
+        return key
+
+    @field_validator("jwt_previous_keys")
+    @classmethod
+    def _check_previous_keys(
+        cls, keys: dict[str, SecretStr], info: ValidationInfo
+    ) -> dict[str, SecretStr]:
+        if info.data.get("jwt_current_kid") in keys:
+            raise ValueError("a previous kid must differ from the current kid")
+        for key in keys.values():
+            _check_key_length(key)
+        return keys
+
+
+# Development keys published in compose.yaml and .env.example; refused in production (D6 §2.3).
+DEVELOPMENT_JWT_KEYS = frozenset(
+    {
+        "pfms-development-jwt-key-not-for-production-use",
+        "change-me-to-a-random-value-of-at-least-32-bytes",
+    }
+)
+
+
+def _check_key_length(key: SecretStr) -> None:
+    if len(key.get_secret_value().encode()) < 32:
+        raise ValueError("each key must be at least 32 bytes")
 
 
 def load_settings() -> Settings:

@@ -12,6 +12,9 @@ from typing import Any
 import pytest
 
 from app.core.config import Settings, SettingsError, load_settings
+from tests.support import TEST_JWT_KEY, TEST_JWT_KID
+
+JWT = {"jwt_current_kid": TEST_JWT_KID, "jwt_current_key": TEST_JWT_KEY}
 
 pytestmark = pytest.mark.unit
 
@@ -82,6 +85,8 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
             monkeypatch.delenv(name)
     monkeypatch.setenv("PFMS_ENVIRONMENT", "development")
     monkeypatch.setenv("PFMS_DATABASE_URL", FAKE_DB_URL)
+    monkeypatch.setenv("PFMS_JWT_CURRENT_KID", TEST_JWT_KID)
+    monkeypatch.setenv("PFMS_JWT_CURRENT_KEY", TEST_JWT_KEY)
     return monkeypatch
 
 
@@ -261,7 +266,7 @@ def test_secret_not_in_repr() -> None:
 
 def test_direct_construction_still_works() -> None:
     """Task 2 tests build Settings directly; that must keep working."""
-    settings = Settings(environment="test", database_url=FAKE_DB_URL)
+    settings = Settings(environment="test", database_url=FAKE_DB_URL, **JWT)
 
     assert settings.environment == "test"
 
@@ -279,6 +284,7 @@ def test_direct_construction_errors_hide_the_secret(overrides: dict[str, Any]) -
     values: dict[str, Any] = {
         "environment": "production",
         "database_url": "postgresql+psycopg://fake_user:fake_pw_9931@db:5432/pfms",
+        **JWT,
         **overrides,
     }
 
@@ -295,6 +301,7 @@ LEAKY_VALUES = {
     "environment": "production",
     "database_url": "postgresql+psycopg://fake_user:fake_pw_9931@db:5432/pfms",
     "db_pool_size": 0,
+    **JWT,
 }
 
 
@@ -354,7 +361,7 @@ def test_every_validation_entry_point_hides_the_secret(build: Callable[[], Setti
 
 
 def test_valid_model_validate_still_works() -> None:
-    settings = Settings.model_validate({"environment": "test", "database_url": FAKE_DB_URL})
+    settings = Settings.model_validate({"environment": "test", "database_url": FAKE_DB_URL, **JWT})
 
     assert settings.database_url.get_secret_value() == FAKE_DB_URL
 
@@ -407,3 +414,57 @@ def test_accepted_punycode_labels_round_trip(origin: str) -> None:
             unicode_label = label[4:].encode("ascii").decode("punycode")
             assert not unicode_label.isascii()
             assert "xn--" + unicode_label.encode("punycode").decode("ascii") == label
+
+
+# T-CFG-1: access-token keys (D6 §2.2, §2.3).
+
+
+@pytest.mark.parametrize(
+    ("env", "variable"),
+    [
+        ({"PFMS_JWT_CURRENT_KEY": "short"}, "PFMS_JWT_CURRENT_KEY"),
+        ({"PFMS_JWT_CURRENT_KID": ""}, "PFMS_JWT_CURRENT_KID"),
+        ({"PFMS_JWT_PREVIOUS_KEYS": '{"old": "short"}'}, "PFMS_JWT_PREVIOUS_KEYS"),
+        (
+            {"PFMS_JWT_PREVIOUS_KEYS": f'{{"{TEST_JWT_KID}": "{TEST_JWT_KEY}"}}'},
+            "PFMS_JWT_PREVIOUS_KEYS",
+        ),
+        ({"PFMS_JWT_LEEWAY_SECONDS": "61"}, "PFMS_JWT_LEEWAY_SECONDS"),
+        ({"PFMS_JWT_ISSUER": ""}, "PFMS_JWT_ISSUER"),
+        (
+            {
+                "PFMS_ENVIRONMENT": "production",
+                "PFMS_JWT_CURRENT_KEY": "pfms-development-jwt-key-not-for-production-use",
+            },
+            "PFMS_JWT_CURRENT_KEY",
+        ),
+        (
+            {
+                "PFMS_ENVIRONMENT": "production",
+                "PFMS_JWT_CURRENT_KEY": "change-me-to-a-random-value-of-at-least-32-bytes",
+            },
+            "PFMS_JWT_CURRENT_KEY",
+        ),
+    ],
+)
+def test_t_cfg_1_jwt_refusals(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], variable: str
+) -> None:
+    message = load_error(monkeypatch, **env)
+
+    assert variable in message
+    assert "pfms-development-jwt-key" not in message
+
+
+def test_jwt_defaults_and_previous_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PFMS_JWT_PREVIOUS_KEYS", '{"old": "an-old-key-that-is-at-least-32-bytes"}')
+
+    settings = load_settings()
+
+    assert (settings.jwt_issuer, settings.jwt_audience, settings.jwt_leeway_seconds) == (
+        "pfms",
+        "pfms-api",
+        30,
+    )
+    assert "an-old-key" not in repr(settings)
+    assert settings.jwt_previous_keys["old"].get_secret_value().startswith("an-old-key")
