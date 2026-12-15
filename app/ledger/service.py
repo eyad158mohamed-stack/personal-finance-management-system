@@ -171,3 +171,43 @@ def list_transactions(
         .limit(limit)
     ).all()
     return list(rows), total
+
+
+# Transfer legs (ADR-0004): one out leg and one in leg per transfer, never exposed (DR-09).
+
+
+def add_transfer_legs(
+    session: Session,
+    user_id: uuid.UUID,
+    transfer_id: uuid.UUID,
+    legs: dict[str, uuid.UUID],
+    currency: str,
+    amount: Decimal,
+    day: date,
+) -> None:
+    """`legs` maps `transfer_out` and `transfer_in` to their accounts."""
+    for kind in ("transfer_out", "transfer_in"):
+        session.execute(
+            insert(LedgerEntry).values(
+                user_id=user_id,
+                account_id=legs[kind],
+                currency=currency,
+                kind=kind,
+                amount=amount,
+                entry_date=day,
+                transfer_id=transfer_id,
+            )
+        )
+
+
+def update_transfer_leg(
+    session: Session, transfer_id: uuid.UUID, kind: str, changes: dict[str, Any]
+) -> int:
+    """ADR-0033 item 4: the supplied amount and date, plus `updated_at`; returns the rows
+    changed, which must be exactly one (ADR-0024 item 9)."""
+    result: CursorResult[Any] = session.execute(  # type: ignore[assignment]
+        update(LedgerEntry)
+        .where(LedgerEntry.transfer_id == transfer_id, LedgerEntry.kind == kind)
+        .values(**changes, updated_at=func.now())
+    )
+    return result.rowcount
