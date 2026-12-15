@@ -24,8 +24,9 @@ has its own record in this folder (`task-NN-*.md`) with design sources, tests an
 | List | Breached-password list, Compose smoke test in CI | `feat/breached-password-list` | #15 | Merged 2026-12-15 |
 | 15 | Should items: currency suggestion E-02 (budget copy done in 13) | `feat/task-15-currency-suggestion` | #16 | Merged 2026-12-15 |
 | 16 | Concurrency suite, performance check, release checklist | `feat/task-16-concurrency` | #17 | Merged 2026-12-15 |
+| Demo | Render free-tier demo: blueprint, platform database URLs, deployment guide | `claude/project-thread-j9bqni` | #18 | Merged 2026-12-15 (3d6347f) |
 
-All Phase 3 tasks are merged. The final audit is in `final-delivery-report.md` (with its Tasks 15 and 16 addendum) and `traceability.md`. What is left before v1.0 is the owner's part of [`release-checklist.md`](release-checklist.md).
+All Phase 3 tasks are merged, and the Render free demo is live from `main` ([deployment guide](../deployment/render.md)). The final audit is in `final-delivery-report.md` (with its Tasks 15 and 16 addendum) and `traceability.md`. What is left before v1.0 is the owner's part of [`release-checklist.md`](release-checklist.md).
 
 ## Branch strategy
 
@@ -40,6 +41,7 @@ to `main`. No PR is merged without the owner's explicit approval.
 | 2026-12-14 | All register recommendations accepted for DR-02, DR-04, DR-05, DR-06, DR-07, DR-09, DR-10, DR-11, DR-12, DR-32 and DR-35 ("accept all recommendations"). | Project chat reply |
 | 2026-12-15 | "do all left": download the SecLists breached-password list, merge PRs #3 to #14 in order, then Tasks 15 and 16. | Project chat reply |
 | 2026-12-15 | "check everything and merge everything left if all is complete": PRs #15, #16 and #17 merged in order after CI. | Project chat reply |
+| 2026-12-15 | Deploy a demo to Render's free tier with dummy data only; PR #18 merged with the owner's approval. | Project chat reply |
 | 2026-12-15 | DR-08 budget copy: "do what you see better". Built in Task 13 and recorded as ADR-0035. | Project chat reply |
 
 ## Open owner notes
