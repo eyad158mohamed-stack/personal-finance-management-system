@@ -1,8 +1,10 @@
 # Personal Finance Management System (PFMS)
 
-A backend API for tracking personal money: accounts, income and expenses, transfers between
-accounts, monthly budgets and reports. Built with Python 3.12, FastAPI, PostgreSQL 16,
-SQLAlchemy 2, Pydantic 2, Alembic, Pytest and Docker, as a modular monolith (ADR-0001).
+An API and web app for tracking personal money: accounts, income and expenses, transfers
+between accounts, monthly budgets and reports. The backend is built with Python 3.12, FastAPI,
+PostgreSQL 16, SQLAlchemy 2, Pydantic 2, Alembic, Pytest and Docker, as a modular monolith
+(ADR-0001). The browser client in [`frontend/`](frontend) uses React, TypeScript, Vite and
+Tailwind CSS.
 
 **Live demo:** https://pfms-api-2kev.onrender.com/docs (Render free tier, dummy data only; the
 first request after idling takes about a minute). See
@@ -31,6 +33,14 @@ http://127.0.0.1:8000 (docs at `/docs`) and a mail catcher for reset emails on
 http://127.0.0.1:8025. Settings are `PFMS_*` environment variables; see
 [.env.example](.env.example).
 
+To run the web app against it (Node 20.19+):
+
+```powershell
+cd frontend; npm ci; npm run dev
+```
+
+Then open http://127.0.0.1:5173. See [docs/frontend/](docs/frontend/README.md).
+
 ## Tests
 
 Requires [uv](https://docs.astral.sh/uv/) and the Compose database.
@@ -51,7 +61,9 @@ uv run mypy app alembic
 ```
 
 CI runs lint, type checks, the full suite on PostgreSQL 16 with a coverage gate, a dependency
-audit and an image build on every pull request.
+audit and an image build on every pull request. A separate Frontend workflow runs the web
+app's typecheck, lint, unit tests, build, `npm audit` and a Playwright journey against the
+Compose stack; see [docs/frontend/](docs/frontend/README.md#testing).
 
 ## Documentation
 
@@ -64,6 +76,7 @@ audit and an image build on every pull request.
 | Build tasks and progress | [docs/implementation/](docs/implementation/PROGRESS.md) |
 | Release checklist | [docs/implementation/release-checklist.md](docs/implementation/release-checklist.md) |
 | Demo deployment | [docs/deployment/render.md](docs/deployment/render.md) |
+| Frontend (setup, API integration, security, audits) | [docs/frontend/](docs/frontend/README.md) |
 
 ## Licence
 
