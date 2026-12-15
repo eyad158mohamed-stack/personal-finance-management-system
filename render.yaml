@@ -1,4 +1,4 @@
-# Render Blueprint for the free demo deployment (docs/deployment/render.md).
+# Render Blueprint for the free demo deployment (see docs/deployment/render.md).
 # Free plans only. Not production: the free database expires 30 days after creation and has
 # no backups, so it holds dummy data only.
 services:
