@@ -209,9 +209,20 @@ async def _domain_error(request: Request, exc: Exception) -> JSONResponse:
     return problem_response(exc.status, exc.code, exc.detail, headers=exc.headers())
 
 
+# Field-error codes that D5 §4.2 also lists as top-level codes: when every field error has
+# the same one of these codes, it becomes the response `code` (AC-15 `unsupported_currency`).
+_PROMOTED_FIELD_CODES = {
+    "unsupported_currency": "The currency is not supported. Use a supported ISO 4217 code."
+}
+
+
 async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
     exc = cast(RequestValidationError, exc)
-    return problem_response(422, "validation_error", errors=validation_entries(exc.errors()))
+    entries = validation_entries(exc.errors())
+    codes = {entry["code"] for entry in entries}
+    if len(codes) == 1 and (code := codes.pop()) in _PROMOTED_FIELD_CODES:
+        return problem_response(422, code, _PROMOTED_FIELD_CODES[code], errors=entries)
+    return problem_response(422, "validation_error", errors=entries)
 
 
 _HTTP_CODES = {

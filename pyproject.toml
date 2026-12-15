@@ -10,6 +10,7 @@ dependencies = [
     "pydantic-settings>=2.16.4,<3",
     "sqlalchemy>=2.1.10,<2.2",
     "psycopg[binary]>=3.3.10,<3.4",
+    "tzdata>=2026.6", # D6 §8.3: IANA zones inside the image, not from the OS
 ]
 
 [dependency-groups]

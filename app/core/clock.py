@@ -1,0 +1,91 @@
+"""Time (ADR-0011, NFR-TST-06, D6 §8.3).
+
+Every business time check reads an injected `Clock`, never `datetime.now()`, so tests can fix
+"now" (NFR-TST-06). "User's today" (SRS §1.4, D-07) is the clock's instant converted to the
+user's IANA time zone.
+"""
+
+from datetime import UTC, date, datetime, timedelta
+from functools import cache
+from typing import Annotated, Protocol
+from zoneinfo import ZoneInfo, available_timezones
+
+from fastapi import Depends, Request
+from pydantic import AfterValidator, WithJsonSchema
+from pydantic_core import PydanticCustomError
+
+
+class Clock(Protocol):
+    def now(self) -> datetime:
+        """The current instant, timezone-aware, in UTC."""
+        ...
+
+
+class SystemClock:
+    def now(self) -> datetime:
+        return datetime.now(UTC)
+
+
+class FixedClock:
+    """A clock for tests: returns the instant it was given until moved."""
+
+    def __init__(self, instant: datetime) -> None:
+        self.set(instant)
+
+    def set(self, instant: datetime) -> None:
+        if instant.tzinfo is None:
+            raise ValueError("FixedClock needs a timezone-aware instant")
+        self._now = instant.astimezone(UTC)
+
+    def advance(self, delta: timedelta) -> None:
+        self._now += delta
+
+    def now(self) -> datetime:
+        return self._now
+
+
+@cache
+def _zone_names() -> frozenset[str]:
+    return frozenset(available_timezones())
+
+
+def is_valid_time_zone(name: str) -> bool:
+    """An IANA name known to the bundled `tzdata` database (D6 §8.3)."""
+    return name in _zone_names()
+
+
+def user_today(clock: Clock, time_zone: str) -> date:
+    """FR-TXN-08 and FR-REP-06: the calendar date now, in the user's time zone."""
+    return clock.now().astimezone(ZoneInfo(time_zone)).date()
+
+
+def month_start(day: date) -> date:
+    return day.replace(day=1)
+
+
+def add_months(month: date, months: int) -> date:
+    """First day of the month `months` after (or before, if negative) `month`."""
+    index = month.year * 12 + month.month - 1 + months
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def _check_time_zone(value: str) -> str:
+    if not is_valid_time_zone(value):
+        raise PydanticCustomError("time_zone", "Use a valid IANA time zone, for example UTC.")
+    return value
+
+
+TimeZone = Annotated[
+    str,
+    AfterValidator(_check_time_zone),
+    WithJsonSchema({"type": "string", "examples": ["Africa/Cairo"]}),
+]
+
+
+def get_clock(request: Request) -> Clock:
+    """FastAPI dependency: the clock `create_app()` stored on `app.state`."""
+    clock: Clock = request.app.state.clock
+    return clock
+
+
+ClockDep = Annotated[Clock, Depends(get_clock)]
