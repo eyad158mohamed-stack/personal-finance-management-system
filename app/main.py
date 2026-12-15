@@ -30,6 +30,7 @@ from app.core.logging import configure_logging
 from app.core.rate_limit import RateLimiter
 from app.core.security import KeyRing, make_password_hasher
 from app.ledger import service as ledger
+from app.reports.router import router as reports_router
 from app.transactions.router import router as transactions_router
 from app.transfers.router import router as transfers_router
 
@@ -80,4 +81,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(transactions_router)
     app.include_router(transfers_router)
     app.include_router(budgets_router)
+    app.include_router(reports_router)
     return app
