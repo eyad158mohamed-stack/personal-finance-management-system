@@ -78,7 +78,7 @@ function UserMenu() {
           className="border-line bg-raised text-fg hover:border-line-strong grid size-8 cursor-pointer place-items-center rounded-full border text-xs font-semibold"
           aria-label="Account menu"
         >
-          {initials(user.full_name)}
+          <span aria-hidden>{initials(user.full_name)}</span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-56">
@@ -124,7 +124,7 @@ export function AppShell() {
       {/* Desktop sidebar */}
       <div className="border-line bg-surface hidden border-r lg:block">
         <aside className="sticky top-0 flex h-dvh flex-col px-3 py-4">
-          <Link to="/" className="mb-6 px-2" aria-label="Overview">
+          <Link to="/" className="mb-6 px-2" aria-label="PFMS home">
             <Logo />
           </Link>
           <nav aria-label="Main" className="flex flex-col gap-0.5">
@@ -141,7 +141,7 @@ export function AppShell() {
       <div className="flex min-w-0 flex-col">
         {/* Top bar */}
         <header className="border-line bg-bg/85 sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b px-4 backdrop-blur-md sm:px-6 lg:px-8">
-          <Link to="/" className="lg:hidden" aria-label="Overview">
+          <Link to="/" className="lg:hidden" aria-label="PFMS home">
             <Logo />
           </Link>
           <div className="hidden lg:block" />

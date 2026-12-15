@@ -132,7 +132,7 @@ export function TransactionsPage() {
             value={filters.type ?? ""}
             onChange={(e) => setFilter("type", e.target.value as TransactionType)}
           >
-            <option value="">Income and expenses</option>
+            <option value="">All types</option>
             <option value="income">Income only</option>
             <option value="expense">Expenses only</option>
           </Select>

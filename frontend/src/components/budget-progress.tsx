@@ -16,9 +16,12 @@ export function BudgetStatusBadge({ status }: { status: Budget["status"] }) {
 /** Bar uses the backend's percentage_used and status; nothing is recomputed here. */
 export function BudgetBar({
   budget,
+  label,
   className,
 }: {
   budget: Pick<Budget, "percentage_used" | "status">;
+  /** Accessible name, e.g. "Groceries budget". */
+  label: string;
   className?: string;
 }) {
   const pct = Math.max(0, Math.min(100, Number(budget.percentage_used)));
@@ -26,6 +29,7 @@ export function BudgetBar({
     <div
       className={cn("bg-raised h-2 overflow-hidden rounded-full", className)}
       role="progressbar"
+      aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(pct)}

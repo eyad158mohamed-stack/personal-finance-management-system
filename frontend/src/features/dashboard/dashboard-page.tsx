@@ -248,7 +248,7 @@ function BudgetsCard({ data, currency }: { data: Dashboard; currency: string }) 
                   <span className="truncate">{categoryName(b.category_id)}</span>
                   <BudgetStatusBadge status={b.status} />
                 </div>
-                <BudgetBar budget={b} />
+                <BudgetBar budget={b} label={`${categoryName(b.category_id)} budget`} />
                 <p className="num text-fg-muted mt-1.5 text-xs">
                   <Money amount={b.spent} currency={b.currency} /> of{" "}
                   <Money amount={b.amount} currency={b.currency} />

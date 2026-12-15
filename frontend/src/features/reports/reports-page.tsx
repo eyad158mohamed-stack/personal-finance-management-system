@@ -335,7 +335,7 @@ function BudgetSection({ month, currency }: { month: string; currency: string })
                     </span>
                   </td>
                   <td className="hidden w-32 py-2.5 pl-4 sm:table-cell">
-                    <BudgetBar budget={b} />
+                    <BudgetBar budget={b} label={`${categoryName(b.category_id)} budget`} />
                     <span className="num text-fg-subtle mt-1 block text-xs">
                       {b.percentage_used}%
                     </span>

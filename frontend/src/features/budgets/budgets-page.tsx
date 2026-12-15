@@ -142,7 +142,11 @@ export function BudgetsPage() {
                     </DropdownMenu>
                   </div>
                 </div>
-                <BudgetBar budget={b} className="mt-4" />
+                <BudgetBar
+                  budget={b}
+                  label={`${categoryName(b.category_id)} budget`}
+                  className="mt-4"
+                />
                 <dl className="mt-4 grid grid-cols-3 gap-2 text-[13px]">
                   <div>
                     <dt className="text-fg-muted text-xs">Spent</dt>
