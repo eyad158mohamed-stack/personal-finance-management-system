@@ -11,7 +11,7 @@ import functools
 import logging
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, NoReturn
@@ -190,3 +190,8 @@ def background_session(engine: Engine) -> Iterator[Session]:
     """ADR-0020 rule 11: a background task's own Session, never the request's."""
     with Session(engine, expire_on_commit=False) as session:
         yield session
+
+
+def get_background_sessions(request: Request) -> Callable[[], AbstractContextManager[Session]]:
+    """Dependency: how a background task scheduled by this request opens its own Session."""
+    return functools.partial(background_session, request.app.state.engine)

@@ -20,9 +20,11 @@ from app.core.clock import SystemClock
 from app.core.config import Settings, load_settings
 from app.core.currency import configure_currencies
 from app.core.db import create_db_engine
+from app.core.email import build_email_sender
 from app.core.errors import install_error_handlers
 from app.core.http import build_middleware, reject_unknown_query_parameters, require_json_body
 from app.core.logging import configure_logging
+from app.core.rate_limit import RateLimiter
 from app.core.security import KeyRing, make_password_hasher
 
 
@@ -51,6 +53,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
     app.state.settings = settings
     app.state.key_ring = KeyRing.from_settings(settings)  # D6 §2.3 step 4
+    app.state.rate_limiter = RateLimiter.from_settings(settings)
+    app.state.email_sender = build_email_sender(settings)
     hasher = make_password_hasher(settings)
     app.state.credentials = Credentials(  # D6 §3.2; ADR-0029 item 7: a bad file stops startup
         hasher=hasher,

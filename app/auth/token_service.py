@@ -6,6 +6,7 @@ ADR-0025 (credential work outside transactions). One `now` per request (ADR-0005
 
 import functools
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -23,6 +24,7 @@ from app.core.db import (
 )
 from app.core.errors import AuthenticationFailed, BusinessRuleViolation, Conflict
 from app.core.identity import normalize_email
+from app.core.rate_limit import RateLimiter
 from app.core.security import (
     ACCESS_TOKEN_LIFETIME,
     KeyRing,
@@ -59,17 +61,29 @@ def _verifies(credentials: Credentials, password_hash: str, password: str) -> bo
         return False
 
 
+@allowlisted_security_state
+def count_failures(
+    limiter: RateLimiter, subjects: Mapping[str, str], now: datetime, session: Session
+) -> None:
+    """ADR-0021 S1 (failed sign-in) and S2 (failed reset completion): only the counters."""
+    limiter.increment(session, subjects, now)
+
+
 def sign_in(
     session: Session,
     ring: KeyRing,
     credentials: Credentials,
+    limiter: RateLimiter,
     email: str,
     password: str,
     now: datetime,
 ) -> TokenPair:
     """ADR-0020 rule 9 (a) to (f). Known and unknown emails take the same path and the same
     Argon2 cost (dummy hash), and fail with the same 401 (SEC-AUTH-05)."""
-    user = repository.find_user_by_email(session, normalize_email(email))
+    email = normalize_email(email)
+    subjects = {"sign_in": email}  # ADR-0023 items 2 and 11: the same key, known or not
+    limiter.check(session, subjects, now)  # (a) the first statement; 429 writes nothing
+    user = repository.find_user_by_email(session, email)
     user_id, stored_hash = (user.id, user.password_hash) if user else (None, None)  # (b)
     end_read_transaction(session)  # (c)
     assert_no_transaction(session)  # (d)
@@ -79,7 +93,11 @@ def sign_in(
         password_policy.normalize_password(password),
     )
     if user_id is None or not valid:
-        raise AuthenticationFailed  # shortcut: the S1 failure counter arrives with Task 9
+        persist_security_state_then_raise(
+            session,
+            functools.partial(count_failures, limiter, subjects, now),
+            AuthenticationFailed(),
+        )
     with transaction(session):  # (f)
         locked = repository.lock_user(session, user_id, share=True)
         if locked is None or locked.password_hash != stored_hash:

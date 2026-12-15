@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.auth.models import PasswordResetToken, RefreshToken, TokenFamily, User
@@ -134,3 +135,53 @@ def revoke_all_families(session: Session, user_id: uuid.UUID, now: datetime) -> 
 
 def delete_reset_tokens(session: Session, user_id: uuid.UUID) -> None:
     session.execute(delete(PasswordResetToken).where(PasswordResetToken.user_id == user_id))
+
+
+def find_reset_token(session: Session, token_hash: bytes) -> tuple[Any, ...] | None:
+    """D3 §4.5 rule (a), C-1 (1): one unlocked lookup; the row's id, owner, expiry and the
+    owner's normalised email, even when the token has expired."""
+    statement = (
+        select(
+            PasswordResetToken.id,
+            PasswordResetToken.user_id,
+            PasswordResetToken.expires_at,
+            User.email,
+        )
+        .join(User, User.id == PasswordResetToken.user_id)
+        .where(PasswordResetToken.token_hash == token_hash)
+    )
+    row = session.execute(statement).one_or_none()
+    return None if row is None else tuple(row)
+
+
+def lock_reset_token(
+    session: Session, token_id: uuid.UUID, token_hash: bytes
+) -> PasswordResetToken | None:
+    """C-1 (3), DP-08: the reset-token row `FOR UPDATE`, after the user."""
+    statement = (
+        select(PasswordResetToken)
+        .where(PasswordResetToken.id == token_id, PasswordResetToken.token_hash == token_hash)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return session.scalars(statement).one_or_none()
+
+
+def replace_reset_token(
+    session: Session, user_id: uuid.UUID, token_hash: bytes, now: datetime, expires_at: datetime
+) -> None:
+    """DP-08, ADR-0031: one row per user; a new request replaces the previous token."""
+    statement = pg_insert(PasswordResetToken).values(
+        user_id=user_id, token_hash=token_hash, created_at=now, expires_at=expires_at
+    )
+    session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[PasswordResetToken.user_id],
+            set_={"token_hash": token_hash, "created_at": now, "expires_at": expires_at},
+        )
+    )
+
+
+def delete_user(session: Session, user_id: uuid.UUID) -> None:
+    """ADR-0017: one delete; the foreign keys cascade to everything the user owns."""
+    session.execute(delete(User).where(User.id == user_id))

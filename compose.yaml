@@ -41,6 +41,7 @@ services:
       # Development-only key, published on purpose and refused in production (D6 §2.3).
       PFMS_JWT_CURRENT_KID: dev1
       PFMS_JWT_CURRENT_KEY: pfms-development-jwt-key-not-for-production-use
+      PFMS_RL_KEY_CURRENT: pfms-development-rate-limit-key-not-for-production
     ports:
       - "127.0.0.1:8000:8000"
 

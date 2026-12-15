@@ -10,6 +10,7 @@ import logging
 import os
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -18,7 +19,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.orm import Session
 
-from app.core.db import get_session
+from app.core.db import get_background_sessions, get_session
 from app.core.logging import JsonFormatter
 from app.main import create_app
 from tests.support import TEST_DATABASE_URL, bearer, insert_user, make_settings, migrate
@@ -150,7 +151,12 @@ def rollback_app(database_url: str, rollback_session: Session) -> FastAPI:
             # (a read after its commit, say) is rolled back, here only to its savepoint.
             rollback_session.rollback()
 
+    @contextmanager
+    def background_override() -> Iterator[Session]:
+        yield rollback_session  # background tasks join the same rolled-back transaction
+
     app.dependency_overrides[get_session] = session_override
+    app.dependency_overrides[get_background_sessions] = lambda: background_override
     return app
 
 

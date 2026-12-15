@@ -14,7 +14,8 @@ has its own record in this folder (`task-NN-*.md`) with design sources, tests an
 | 6 | Accounts, with token verification and `current_user` | `feat/task-06-accounts` | into `feat/task-05-schema` | Open, awaiting owner |
 | 7 | Registration and profile, password policy, Argon2id | `feat/task-07-registration` | into `feat/task-06-accounts` | Open; bundled breached-password list awaits owner approval to download |
 | 8 | Sign-in, refresh, sign-out, password change | `feat/task-08-sign-in` | into `feat/task-07-registration` | Open, awaiting owner |
-| 9 to 14 | Rate limits and reset, user deletion, categories, transactions, transfers, budgets, reports | — | — | Not started |
+| 9 | Rate limits, password reset, account deletion | `feat/task-09-rate-limits-reset` | into `feat/task-08-sign-in` | Open, awaiting owner |
+| 10 to 14 | Categories, transactions, transfers, budgets, reports | — | — | Not started |
 
 Tasks 15 and 16 are outside this phase's scope.
 

@@ -113,16 +113,17 @@ def test_sec_auth_05_every_failure_is_the_same_401(
 def test_sign_in_verifies_without_a_transaction_open(
     anon: TestClient, statement_log: StatementLog
 ) -> None:
-    """ADR-0020 rule 9: read, end the read transaction, verify, then a second transaction
-    that takes the user FOR SHARE before creating the family."""
+    """SD-04 and ADR-0020 rule 9: rate-limit check first, read, end the read transaction,
+    verify, then a second transaction that takes the user FOR SHARE before the family."""
     statement_log.clear()
     tokens(anon)
 
     kinds = [s.split()[0] for s in statement_log]
-    assert kinds[:2] == ["SELECT", "SELECT"]
-    assert "FOR SHARE" not in statement_log[0]
-    assert statement_log[1].endswith("FOR SHARE")
-    assert kinds[2:] == ["INSERT", "INSERT"]
+    assert kinds[:3] == ["SELECT", "SELECT", "SELECT"]
+    assert "rate_limit_counters" in statement_log[0]
+    assert "FOR SHARE" not in statement_log[1]
+    assert statement_log[2].endswith("FOR SHARE")
+    assert kinds[3:] == ["INSERT", "INSERT"]
 
 
 @pytest.mark.parametrize("body", [{"email": EMAIL}, {"email": EMAIL, "password": "x" * 129}])
@@ -353,3 +354,55 @@ def test_tokens_and_passwords_are_never_logged(
     logged = captured_logs.text()
     for secret in (PASSWORD, pair["refresh_token"], pair["access_token"], rotated["access_token"]):
         assert secret not in logged
+
+
+# ADR-0021 S1 and ADR-0023: the sign_in counter (SEC-AUTH-04, 05)
+
+
+def counter_rows(connection: Connection) -> list[Any]:
+    return list(
+        connection.execute(text("SELECT scope, key_version, count FROM rate_limit_counters"))
+    )
+
+
+def test_failed_sign_ins_count_and_then_429(
+    anon: TestClient, clock: FixedClock, db_connection: Connection
+) -> None:
+    for _ in range(5):
+        assert sign_in(anon, password="wrong " * 5).status_code == 401
+
+    blocked = sign_in(anon)  # even the right password: no Argon2 work once limited
+
+    assert blocked.status_code == 429
+    assert blocked.json()["code"] == "rate_limited"
+    assert 1 <= int(blocked.headers["retry-after"]) <= 900
+    assert counter_rows(db_connection) == [("sign_in", 1, 5)]  # the 429 wrote nothing
+
+    clock.advance(timedelta(seconds=int(blocked.headers["retry-after"])))
+    assert sign_in(anon).status_code == 200  # a new window
+
+
+def test_unknown_emails_count_under_the_same_rule(
+    anon: TestClient, db_connection: Connection
+) -> None:
+    """ADR-0023 item 11: no user lookup influences the key or the response."""
+    for _ in range(5):
+        assert sign_in(anon, email="nobody@example.com").status_code == 401
+
+    assert sign_in(anon, email=" NOBODY@example.com").status_code == 429
+    assert sign_in(anon).status_code == 200  # another subject is unaffected
+    assert counter_rows(db_connection) == [("sign_in", 1, 5)]
+
+
+def test_successful_sign_in_does_not_count(anon: TestClient, db_connection: Connection) -> None:
+    tokens(anon)
+
+    assert counter_rows(db_connection) == []
+
+
+def test_counter_rows_hold_only_the_hmac(anon: TestClient, db_connection: Connection) -> None:
+    sign_in(anon, password="wrong " * 5)
+
+    (subject,) = db_connection.execute(text("SELECT subject FROM rate_limit_counters")).one()
+    assert len(subject) == 32
+    assert EMAIL.encode() not in bytes(subject)

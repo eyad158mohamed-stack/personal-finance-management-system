@@ -111,6 +111,31 @@ class PasswordChangeRequest(BaseModel):
     new_password: Password
 
 
+class ResetRequest(BaseModel):
+    """D5 E-06. Like sign-in, any email shape takes the same path and the same 202."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: Annotated[str, StringConstraints(min_length=1, max_length=320)]
+
+
+class ResetCompletion(BaseModel):
+    """D5 E-07. `new_password` is shape only; the policy runs in the service (N-6)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: Annotated[str, StringConstraints(min_length=1, max_length=256)]
+    new_password: Password
+
+
+class DeletionRequest(BaseModel):
+    """D5 E-11: the current password confirms the deletion."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    password: Password
+
+
 class TokenPair(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"  # noqa: S105 (the OAuth 2 scheme name, not a secret)

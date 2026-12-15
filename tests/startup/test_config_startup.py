@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings, SettingsError, get_settings
 from app.main import create_app
-from tests.support import TEST_BLOCKLIST, TEST_JWT_KEY, TEST_JWT_KID
+from tests.support import TEST_BLOCKLIST, TEST_JWT_KEY, TEST_JWT_KID, TEST_RL_KEY
 
 pytestmark = pytest.mark.startup
 
@@ -29,6 +29,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PFMS_JWT_CURRENT_KID", TEST_JWT_KID)
     monkeypatch.setenv("PFMS_JWT_CURRENT_KEY", TEST_JWT_KEY)
     monkeypatch.setenv("PFMS_BLOCKLIST_PATH", str(TEST_BLOCKLIST))
+    monkeypatch.setenv("PFMS_RL_KEY_CURRENT", TEST_RL_KEY)
 
 
 def test_create_app_reads_settings_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -65,6 +66,9 @@ def test_invalid_settings_stop_the_process_with_a_sanitized_log_line() -> None:
         "PFMS_JWT_CURRENT_KID": TEST_JWT_KID,
         "PFMS_JWT_CURRENT_KEY": TEST_JWT_KEY,
         "PFMS_BLOCKLIST_PATH": str(TEST_BLOCKLIST),
+        "PFMS_RL_KEY_CURRENT": TEST_RL_KEY,
+        "PFMS_EMAIL_BACKEND": "smtp",
+        "PFMS_SMTP_HOST": "smtp.example.com",
     }
 
     result = subprocess.run(  # noqa: S603 - fixed argv, no shell
@@ -79,6 +83,7 @@ def test_invalid_settings_stop_the_process_with_a_sanitized_log_line() -> None:
 
     assert result.returncode != 0
     assert "config.invalid variables=PFMS_CORS_ORIGINS" in result.stderr
+    assert "PFMS_EMAIL_BACKEND" not in result.stderr
     assert "start_s3cret" not in result.stderr + result.stdout
     assert "start_user" not in result.stderr + result.stdout
 
