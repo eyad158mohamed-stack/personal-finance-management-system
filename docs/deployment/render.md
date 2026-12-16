@@ -1,7 +1,8 @@
 # Render free-tier demo deployment
 
 A development/demo deployment of the PFMS API on Render's free plans. **Not production.**
-Dummy data only: the free database expires and has no backups.
+Dummy data only: the free database expires and Render keeps no backups of it; take your own with
+[`scripts/backup-db.ps1`](#backups-free).
 
 | Item | Value |
 |---|---|
@@ -73,11 +74,50 @@ Render deploys every push to the service's branch. Logs: dashboard → pfms-api 
   credentials). `main` has only 0001 and 0002, which the guide above records as applied, and the
   smoke test used the 0002 seed (system categories) successfully.
 
+## Backups (free)
+
+Render's free database has no backups, so take them from your own machine with
+[`scripts/backup-db.ps1`](../../scripts/backup-db.ps1). It runs `pg_dump` from the same PostgreSQL 16
+image as `compose.yaml` (Docker only, nothing to install), writes a compressed `.dump`, and checks
+that `pg_restore` can read it.
+
+```powershell
+# One-time: an env file OUTSIDE the repository with one line,
+#   PFMS_DATABASE_URL=<External Database URL from the pfms-db page in Render>
+# Keep it private; never commit it or paste it in chat.
+./scripts/backup-db.ps1 -EnvFile $HOME/pfms-backup.env -OutDir $HOME/pfms-backups
+```
+
+Each run makes a new timestamped file, so old backups are kept until you delete them. The dump
+holds personal data of any real users: store it like the database itself.
+
+### Before the free database expires (2027-01-14)
+
+Render allows one free database per workspace and deletes an expired one 14 days later. To move
+to a fresh free database without losing data:
+
+1. Take a backup as above and check the script printed "verified readable".
+2. In Render, delete `pfms-db` (this cannot be undone, so only after step 1), then create a new
+   free PostgreSQL 16 database in Frankfurt named `pfms-db`.
+3. On `pfms-api` → Environment, point `PFMS_DATABASE_URL` at the new database (Render's
+   "Datastore URL" link) and save; this redeploys the API.
+4. Put the new database's **External** URL in a second env file and restore. The dump includes
+   the Alembic revision, so no migration is needed afterwards. The script refuses a database that
+   already has the app's tables.
+
+   ```powershell
+   ./scripts/backup-db.ps1 -EnvFile $HOME/pfms-new-db.env -RestoreFrom $HOME/pfms-backups/<file>.dump
+   ```
+5. Check `https://pfms-api-2kev.onrender.com/health/ready` returns 200 and sign in on the site.
+
+The new free database again expires after 30 days, so repeat this each month while the demo
+runs on the free plan.
+
 ## Free-tier limits
 
 - The web service sleeps after 15 minutes without traffic; the first request then takes about
   a minute.
 - 750 free instance hours a month per workspace.
-- The free database is 1 GB, has no backups, and is deleted 14 days after it expires
-  (2027-01-14) unless upgraded. Recreate it and rerun the migrations to continue.
+- The free database is 1 GB, has no Render backups, and is deleted 14 days after it expires
+  (2027-01-14) unless upgraded. Back it up and move it as in [Backups (free)](#backups-free).
 - One free database per workspace.
