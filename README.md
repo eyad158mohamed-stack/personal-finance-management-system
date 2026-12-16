@@ -6,9 +6,17 @@ PostgreSQL 16, SQLAlchemy 2, Pydantic 2, Alembic, Pytest and Docker, as a modula
 (ADR-0001). The browser client in [`frontend/`](frontend) uses React, TypeScript, Vite and
 Tailwind CSS.
 
-**Live demo:** https://pfms-api-2kev.onrender.com/docs (Render free tier, dummy data only; the
-first request after idling takes about a minute). See
-[docs/deployment/render.md](docs/deployment/render.md).
+**Status:** v1 feature-complete. All build tasks are merged and CI is green. The production
+release steps that need a paid platform are listed in the
+[release checklist](docs/implementation/release-checklist.md).
+
+**Live demo** (Render free tier, dummy data only; the first request after idling takes about a
+minute):
+
+- Website: https://pfms-web-xoze.onrender.com
+- API docs: https://pfms-api-2kev.onrender.com/docs
+
+See [docs/deployment/render.md](docs/deployment/render.md).
 
 ## Features
 
@@ -19,6 +27,9 @@ first request after idling takes about a minute). See
 - Monthly budgets with progress, and copying budgets to a new month.
 - Reports: summary, spending by category, monthly trend, balances and a dashboard.
 - Every user sees only their own data.
+- Web app: sign-in and registration, an overview dashboard, accounts, transactions, transfers,
+  budgets, reports with charts, settings, and light and dark themes. It is responsive down to
+  phone width and scores 100 on Lighthouse accessibility.
 
 ## Run it locally
 
@@ -60,10 +71,19 @@ uv run ruff check .
 uv run mypy app alembic
 ```
 
+Backend: 945 tests with 98% branch coverage (the CI gate is 85%). Frontend: 57 unit and
+integration tests and a Playwright end-to-end journey.
+
 CI runs lint, type checks, the full suite on PostgreSQL 16 with a coverage gate, a dependency
 audit and an image build on every pull request. A separate Frontend workflow runs the web
 app's typecheck, lint, unit tests, build, `npm audit` and a Playwright journey against the
 Compose stack; see [docs/frontend/](docs/frontend/README.md#testing).
+
+## Backups
+
+The free demo database has no Render backups and expires on 2027-01-14.
+[`scripts/backup-db.ps1`](scripts/backup-db.ps1) takes and restores `pg_dump` backups through
+Docker. See [Backups (free)](docs/deployment/render.md#backups-free).
 
 ## Documentation
 
